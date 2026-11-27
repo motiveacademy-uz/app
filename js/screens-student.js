@@ -1,0 +1,300 @@
+// Student & parent screens
+import { api } from './api.js';
+import { t, lang, setLang, LANGS } from './i18n.js';
+import { esc, icon, starSvg, coinSvg, num, money, fmtDate, fmtDateTime, fmtTime, monthName, WEEKDAYS, initials, toast, sheet, confirmBox, emptyState, todayISO } from './ui.js';
+
+const readOnly = (ctx) => ctx.me.role !== 'student';
+const soon = () => toast(t('Coming soon — we are building this feature.'), 'info');
+const dayLabel = (k) => (k === 0 ? t('Today') : k === 1 ? t('Tomorrow') : WEEKDAYS()[((new Date().getDay() + 6 + k) % 7)]);
+
+// ---------------- HOME (student & parent) ----------------
+export const home = {
+  async render(ctx) {
+    const h = await api.home(ctx.sid);
+    const parent = ctx.me.role === 'parent';
+    const kids = parent ? ctx.children : [];
+    const childName = parent ? (kids.find((k) => k.id === ctx.sid)?.full_name || '') : ctx.me.full_name;
+    const tools = [
+      ['Homework', 'book', '#/homework', '#334155', h.hwDue ? t('{n} to do', { n: h.hwDue }) : t('All done')],
+      ['Results', 'chart', '#/results', '#0F766E', t('Scores and progress')],
+      ['Payments', 'wallet', '#/payments', '#B91C1C', h.payDue ? t('Due {d}', { d: fmtDate(h.payDue.due_on) }) : t('All paid')],
+      ['Mock exams', 'clip', null, '#6D28D9', t('Soon')], ['Word builder', 'cards', null, '#1E5EFF', t('Soon')],
+      ['Translator', 'translate', null, '#0B1F4B', t('Soon')], ['Library', 'library', null, '#C2410C', t('Soon')], ['AI tutor', 'spark', null, '#15803D', t('Soon')],
+    ].filter((x) => !parent || x[2]);
+    return `
+    <div class="page home">
+      <div class="home-top">
+        <a class="me-pill" href="#/me">
+          <span class="avatar">${esc(initials(ctx.me.full_name))}</span>
+          <span class="me-txt"><b>${esc(ctx.me.full_name)}</b><small>${esc(parent ? t('Parent') : (h.courses.map((c) => c.group).join(' · ') || t('Student')))}</small></span>
+          ${icon('chev', 18)}
+        </a>
+        <a class="round-btn" href="#/news" aria-label="${esc(t('News & events'))}">${icon('bell')}${h.events.length ? '<i class="dot"></i>' : ''}</a>
+      </div>
+      ${parent ? `<div class="chips" role="tablist" aria-label="${esc(t('Children'))}">${kids.map((k) => `<button class="chip ${k.id === ctx.sid ? 'on' : ''}" data-act="child" data-id="${k.id}" role="tab" aria-selected="${k.id === ctx.sid}">${esc(k.full_name)}</button>`).join('')}</div>` : ''}
+      <div class="duo">
+        <a class="card pc" href="${parent ? '#/rank' : '#/shop'}">
+          <div class="pc-row"><div>${starSvg(32)}<b>${num(h.points)}</b><small>${t('Points')}</small></div><div>${coinSvg(32)}<b>${num(h.coins)}</b><small>${t('Coins')}</small></div></div>
+          <span class="link">${parent ? t('See ranking →') : t('Spend in Shop →')}</span>
+        </a>
+        <a class="card rank-card" href="#/rank">
+          <div class="rc-top"><div><b>${t('Ranking')}</b><small>${t('in the group')}</small></div><span class="rc-arrow">${icon('arrow', 16)}</span></div>
+          <div class="rc-num">${h.rank ? '#' + h.rank.place : '—'}</div>
+          <small>${h.rank ? t('of {n}', { n: h.rank.total }) : t('No group yet')}</small>
+          <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        </a>
+      </div>
+      ${h.next ? `<div class="card next">
+        <div class="next-top"><span class="kicker">${t('Next class')} · ${esc(dayLabel(h.next.dayOffset))} ${esc(h.next.start)}</span><span class="muted">${t('Room')} ${esc(h.next.room || '—')}</span></div>
+        <b class="next-title">${esc(h.next.title)}</b>
+        <span class="muted">${esc(h.next.teacher || '')} · ${esc(h.next.start)}–${esc(h.next.end)}</span>
+      </div>` : ''}
+      ${h.payDue ? `<a class="card warn" href="#/payments"><div><b>${t('Payment due {d}', { d: fmtDate(h.payDue.due_on) })}</b><small>${money(h.payDue.amount)}</small></div><span>${parent ? t('View →') : t('Details →')}</span></a>` : ''}
+      ${h.attPct !== null ? `<a class="card att-mini" href="#/schedule"><span class="ring" style="--p:${h.attPct}"><b>${h.attPct}%</b></span><div><b>${t('Attendance')}</b><small>${t('last 30 days')}</small></div>${icon('chev', 18)}</a>` : ''}
+      ${h.events.length ? `<div class="sec-head"><h2>${t('Events')}</h2><a href="#/news">${t('See all ›')}</a></div>
+      <div class="hscroll">${h.events.map((e, i) => `<a class="ev-card c${i % 3}" href="#/news"><b>${esc(e.title)}</b>${icon(i % 3 === 0 ? 'mic' : i % 3 === 1 ? 'clip' : 'film', 58, 1.5)}<span>${esc(fmtDate(e.event_at, { weekday: 'short', day: 'numeric', month: 'short' }))}</span></a>`).join('')}</div>` : ''}
+      ${h.courses.length ? `<div class="sec-head"><h2>${parent ? t('Courses') : t('My courses')}</h2><a href="#/schedule">${t('Schedule ›')}</a></div>
+      <div class="list">${h.courses.map((c) => `<div class="card course"><span class="tag-sq" style="background:${esc(c.color)}">${esc(c.course.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.course)}</b><small>${esc(c.group)}</small></div></div>`).join('')}</div>` : ''}
+      <div class="tools">${tools.map(([label, ic, href, bg, sub]) => `<${href ? `a href="${href}"` : 'button data-act="soon"'} class="tool" style="background:${bg}"><span class="tool-top"><b>${t(label)}</b>${icon(ic, 20)}</span><small>${esc(sub)}</small></${href ? 'a' : 'button'}>`).join('')}</div>
+    </div>`;
+  },
+  bind(root, ctx) {
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'soon') soon();
+      if (b.dataset.act === 'child') { ctx.setChild(b.dataset.id); }
+    });
+  },
+};
+
+// ---------------- SCHEDULE + ATTENDANCE ----------------
+export const schedule = {
+  title: 'Schedule',
+  async render(ctx) {
+    const [lessons, att] = await Promise.all([api.schedule(ctx.sid), api.attendance(ctx.sid)]);
+    const day = ctx.state.day ?? ((new Date().getDay() + 6) % 7) + 1;
+    const todays = lessons.filter((l) => l.weekday === day);
+    const recent = att.slice(0, 30);
+    const month = att.filter((a) => new Date(a.date) > new Date(Date.now() - 31 * 864e5));
+    const c = { present: 0, late: 0, absent: 0 }; month.forEach((a) => c[a.status]++);
+    const pct = month.length ? Math.round(((c.present + c.late) / month.length) * 100) : null;
+    return `<div class="page">
+      <div class="days" role="tablist">${WEEKDAYS().map((w, i) => `<button class="day ${i + 1 === day ? 'on' : ''}" data-act="day" data-d="${i + 1}" role="tab" aria-selected="${i + 1 === day}"><span>${esc(w)}</span><b>${lessons.filter((l) => l.weekday === i + 1).length || '·'}</b></button>`).join('')}</div>
+      <div class="list">${todays.length ? todays.map((l) => `<div class="card lesson"><div class="times"><b>${esc(l.start)}</b><small>${esc(l.end)}</small></div><i class="bar" style="background:${esc(l.color)}"></i><div><b>${esc(l.group)}</b><small>${esc(l.teacher || '')} · ${t('Room')} ${esc(l.room || '—')}</small></div></div>`).join('') : emptyState(t('No classes this day'))}</div>
+      <h2 class="h2">${t('Attendance · last 30 days')}</h2>
+      <div class="card att">
+        <div class="att-top">
+          <span class="ring big" style="--p:${pct ?? 0}"><b>${pct ?? '—'}${pct !== null ? '%' : ''}</b></span>
+          <div class="att-counts"><div><b class="g">${c.present}</b><small>${t('Present')}</small></div><div><b class="o">${c.late}</b><small>${t('Late')}</small></div><div><b class="r">${c.absent}</b><small>${t('Absent')}</small></div></div>
+        </div>
+        ${recent.length ? `<div class="marks">${recent.slice(0, 24).reverse().map((a) => `<span class="mk ${a.status}" title="${esc(fmtDate(a.date) + ' · ' + a.group + ' · ' + t(cap(a.status)))}">${new Date(a.date + 'T00:00').getDate()}</span>`).join('')}</div>
+        <div class="legend"><span class="g">■ ${t('Present')}</span><span class="o">■ ${t('Late')}</span><span class="r">■ ${t('Absent')}</span></div>` : emptyState(t('No attendance yet'))}
+      </div>
+      ${recent.length ? `<div class="list compact">${recent.slice(0, 10).map((a) => `<div class="row-item"><span>${esc(fmtDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' }))}<small>${esc(a.group)}</small></span><span class="pill ${a.status}">${t(cap(a.status))}</span></div>`).join('')}</div>` : ''}
+    </div>`;
+  },
+  bind(root, ctx) { root.addEventListener('click', (e) => { const b = e.target.closest('[data-act=day]'); if (b) { ctx.state.day = Number(b.dataset.d); ctx.refresh(); } }); },
+};
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// ---------------- HOMEWORK ----------------
+export const homework = {
+  title: 'Homework', back: true,
+  async render(ctx) {
+    const all = await api.homework(ctx.sid);
+    const tab = ctx.state.tab || 'todo';
+    const list = all.filter((h) => (tab === 'todo' ? !h.done : h.done));
+    const ro = readOnly(ctx);
+    return `<div class="page">
+      ${seg([['todo', t('To do') + ` (${all.filter((h) => !h.done).length})`], ['done', t('Done') + ` (${all.filter((h) => h.done).length})`]], tab)}
+      <div class="list">${list.length ? list.map((h) => {
+        const late = h.due_at && new Date(h.due_at) < new Date() && !h.done;
+        return `<div class="card hw">
+          <div class="hw-top"><span class="tag">${esc(h.course || h.group)}</span><span class="${h.done ? 'g' : late ? 'r' : 'o'} small b">${h.done ? t('Done') + ' · ' + fmtDate(h.done_at) : h.due_at ? (late ? t('Late') + ' · ' : t('Due') + ' ') + fmtDateTime(h.due_at) : ''}</span></div>
+          <b class="hw-title">${esc(h.title)}</b>
+          ${h.description ? `<p class="muted">${esc(h.description)}</p>` : ''}
+          <div class="hw-foot"><small class="muted">${esc(h.teacher || '')}</small>${ro ? '' : `<button class="btn sm ${h.done ? 'ghost' : ''}" data-act="${h.done ? 'undo' : 'done'}" data-id="${h.id}">${h.done ? t('Undo') : t('Mark as done')}</button>`}</div>
+        </div>`; }).join('') : emptyState(tab === 'todo' ? t('Nothing to do — great job!') : t('Nothing here yet'))}</div>
+    </div>`;
+  },
+  bind(root, ctx) {
+    root.addEventListener('click', async (e) => {
+      const s = e.target.closest('[data-seg]'); if (s) { ctx.state.tab = s.dataset.seg; return ctx.refresh(); }
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      b.disabled = true;
+      try { await api.setHomeworkDone(b.dataset.id, b.dataset.act === 'done'); if (b.dataset.act === 'done') toast(t('Well done! Points added.')); ctx.refresh(); }
+      catch (err) { toast(t(err.message), 'err'); b.disabled = false; }
+    });
+  },
+};
+export const seg = (items, on) => `<div class="seg" role="tablist">${items.map(([k, l]) => `<button role="tab" aria-selected="${k === on}" class="${k === on ? 'on' : ''}" data-seg="${k}">${esc(l)}</button>`).join('')}</div>`;
+
+// ---------------- RESULTS ----------------
+export const results = {
+  title: 'Results', back: true,
+  async render(ctx) {
+    const rs = await api.results(ctx.sid);
+    if (!rs.length) return `<div class="page">${emptyState(t('No results yet'))}</div>`;
+    const subjects = [...new Set(rs.map((r) => r.course || t('Other')))];
+    const sub = subjects.includes(ctx.state.sub) ? ctx.state.sub : subjects[0];
+    const list = rs.filter((r) => (r.course || t('Other')) === sub);
+    const ielts = list[0].max_score === 9;
+    const show = (r) => (ielts ? r.score.toFixed(1) : Math.round((r.score / r.max_score) * 100) + '%');
+    const chron = [...list].reverse().slice(-6);
+    const first = chron[0], last = chron[chron.length - 1];
+    const diff = ielts ? (last.score - first.score) : Math.round(((last.score / last.max_score) - (first.score / first.max_score)) * 100);
+    const det = list.find((r) => r.details);
+    return `<div class="page">
+      <div class="chips">${subjects.map((s) => `<button class="chip ${s === sub ? 'on' : ''}" data-act="sub" data-s="${esc(s)}">${esc(t(s))}</button>`).join('')}</div>
+      <div class="card res-head">
+        <div class="res-top"><div><small class="muted">${ielts ? t('Latest overall band') : t('Latest score')}</small><b class="big-num">${show(list[0])}</b></div>
+        ${chron.length > 1 ? `<span class="pill ${diff >= 0 ? 'present' : 'absent'}">${diff >= 0 ? '+' : ''}${ielts ? diff.toFixed(1) : diff + '%'} ${t('since')} ${esc(fmtDate(first.taken_on, { month: 'short' }))}</span>` : ''}</div>
+        <div class="chart">${chron.map((r, i) => `<div class="col"><small>${show(r)}</small><i style="height:${Math.max(6, Math.round((r.score / r.max_score) * 100))}%" class="${i === chron.length - 1 ? 'on' : ''}"></i><small>${esc(fmtDate(r.taken_on, { month: 'short' }))}</small></div>`).join('')}</div>
+      </div>
+      ${det && ielts ? `<div class="skills">${[['L', 'Listening'], ['R', 'Reading'], ['W', 'Writing'], ['S', 'Speaking']].map(([k, l]) => `<div class="card"><b>${det.details[k] ?? '—'}</b><small>${t(l)}</small></div>`).join('')}</div>` : ''}
+      <h2 class="h2">${t('All tests')}</h2>
+      <div class="list">${list.map((r) => `<div class="card row-card"><div><b>${esc(r.title)}</b><small>${esc(fmtDate(r.taken_on, { day: 'numeric', month: 'short', year: 'numeric' }))}${ielts ? '' : ` · ${num(r.score)} / ${num(r.max_score)}`}</small></div><b class="score">${show(r)}</b></div>`).join('')}</div>
+    </div>`;
+  },
+  bind(root, ctx) { root.addEventListener('click', (e) => { const b = e.target.closest('[data-act=sub]'); if (b) { ctx.state.sub = b.dataset.s; ctx.refresh(); } }); },
+};
+
+// ---------------- PAYMENTS ----------------
+export const payments = {
+  title: 'Payments', back: true,
+  async render(ctx) {
+    const ps = await api.payments(ctx.sid);
+    const due = ps.filter((p) => p.status === 'due');
+    const dueSum = due.reduce((a, p) => a + Number(p.amount), 0);
+    const months = [...new Set(ps.map((p) => p.month))];
+    return `<div class="page">
+      <div class="card balance-card ${due.length ? '' : 'ok'}">
+        <small>${due.length ? t('To pay') : t('Balance')}</small>
+        <b class="big-num">${due.length ? money(dueSum) : t('All paid')}</b>
+        ${due.length ? `<small>${t('Due {d}', { d: fmtDate(due[0].due_on, { day: 'numeric', month: 'long' }) })}</small>` : `<small>${t('Thank you!')}</small>`}
+        ${due.length ? `<p class="pay-how">${t('Pay at reception or by Click / Payme. The admin confirms your payment and it shows here.')}</p>` : ''}
+      </div>
+      <h2 class="h2">${t('History')}</h2>
+      <div class="list">${months.length ? months.map((m) => {
+        const rows = ps.filter((p) => p.month === m);
+        return `<div class="card pay-month"><b>${esc(cap(monthName(m)))}</b>${rows.map((p) => `<div class="row-item"><span>${esc(p.group)}<small>${money(p.amount)}${p.method ? ' · ' + esc(p.method) : ''}</small></span><span class="pill ${p.status === 'paid' ? 'present' : 'late'}">${p.status === 'paid' ? t('Paid') + (p.paid_at ? ' ' + fmtDate(p.paid_at) : '') : t('Due')}</span></div>`).join('')}</div>`; }).join('') : emptyState(t('No payments yet'))}</div>
+    </div>`;
+  },
+};
+
+// ---------------- RANKING ----------------
+export const rank = {
+  title: 'Ranking',
+  async render(ctx) {
+    const scope = ctx.state.scope || 'group', period = ctx.state.period || 'month';
+    const [rows, rules] = await Promise.all([api.ranking(scope, period, ctx.sid), api.rules()]);
+    const podium = rows.slice(0, 3);
+    const order = [podium[1], podium[0], podium[2]].filter(Boolean);
+    const meRow = rows.find((r) => r.is_me);
+    const rest = rows.slice(3, 20);
+    if (meRow && meRow.place > 3 && !rest.includes(meRow)) rest.push(meRow);
+    return `<div class="page rank">
+      <div class="rank-hero">
+        <div class="seg light">${[['week', t('Week')], ['month', t('Month')], ['all', t('All time')]].map(([k, l]) => `<button class="${k === period ? 'on' : ''}" data-act="period" data-v="${k}">${esc(l)}</button>`).join('')}</div>
+        <div class="seg dark">${[['group', t('Group')], ['branch', t('Branch')], ['course', t('Course')]].map(([k, l]) => `<button class="${k === scope ? 'on' : ''}" data-act="scope" data-v="${k}">${esc(l)}</button>`).join('')}</div>
+        ${rows.length ? `<div class="podium">${order.map((r) => `<div class="pod p${r.place}"><span class="av">${esc(initials(r.full_name))}</span><b>${esc(r.is_me ? t('You') : r.full_name.split(' ')[0])}</b><div class="step"><b>${r.place}</b><small>${num(r.points)} ${t('pts')}</small></div></div>`).join('')}</div>` : `<p class="muted center">${t('No ranking yet')}</p>`}
+      </div>
+      <div class="list">${rest.map((r) => `<div class="rank-row ${r.is_me ? 'me' : ''}"><b class="pl">${r.place}</b><span class="avatar sm">${esc(initials(r.full_name))}</span><span class="nm">${esc(r.is_me ? t('You') : r.full_name)}</span><span class="pts">${starSvg(16)}${num(r.points)}</span></div>`).join('')}</div>
+      <div class="card rules"><h2>${t('How to earn points & coins')}</h2>${rules.map((r) => `<div class="row-item"><span>${esc(t(r.label))}</span><span class="b"><span class="gold">+${r.points} ${t('pts')}</span> <span class="muted">+${r.coins} ${t('coins')}</span></span></div>`).join('')}
+      <p class="muted small">${t('Points decide your rank and never go down. Coins are spent in the Shop.')}</p></div>
+    </div>`;
+  },
+  bind(root, ctx) { root.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b) return; ctx.state[b.dataset.act] = b.dataset.v; ctx.refresh(); }); },
+};
+
+// ---------------- SHOP ----------------
+export const shop = {
+  title: 'Shop',
+  async render(ctx) {
+    const [items, bal, orders] = await Promise.all([api.shop(), api.balance(ctx.sid), api.orders(ctx.sid)]);
+    const cat = ctx.state.cat || 'All';
+    const shown = cat === 'All' ? items : items.filter((i) => i.category === cat);
+    const ro = readOnly(ctx);
+    return `<div class="page">
+      <div class="shop-bal">${coinSvg(30)}<b>${num(bal.coins)}</b><small>${t('coins')}</small></div>
+      <div class="chips">${['All', 'Merch', 'Study', 'Rewards'].map((c) => `<button class="chip ${c === cat ? 'on' : ''}" data-act="cat" data-c="${c}">${t(c)}</button>`).join('')}</div>
+      <div class="grid2">${shown.map((i) => {
+        const can = bal.coins >= i.price && (i.stock === null || i.stock > 0);
+        return `<div class="card item">
+          <div class="item-img cat-${esc(i.category)}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : icon(i.category === 'Merch' ? 'bag' : i.category === 'Study' ? 'book' : 'spark', 46, 1.5)}</div>
+          <b class="item-name">${esc(i.name)}</b>
+          <span class="price">${coinSvg(18)}${num(i.price)}</span>
+          ${i.stock !== null && i.stock <= 5 ? `<small class="r">${i.stock > 0 ? t('Only {n} left', { n: i.stock }) : t('Out of stock')}</small>` : ''}
+          ${ro ? '' : `<button class="btn sm ${can ? '' : 'off'}" data-act="buy" data-id="${i.id}" data-name="${esc(i.name)}" data-price="${i.price}" ${can ? '' : 'aria-disabled="true"'}>${can ? t('Buy') : i.stock === 0 ? t('Out of stock') : t('Need {n} more', { n: i.price - bal.coins })}</button>`}
+        </div>`; }).join('') || emptyState(t('Nothing here yet'))}</div>
+      ${orders.length ? `<h2 class="h2">${t('My orders')}</h2><div class="list">${orders.map((o) => `<div class="card row-card"><div><b>${esc(o.name)}</b><small>${esc(fmtDate(o.created_at))} · ${t('Code')} <b>${esc(o.code)}</b></small></div><span class="pill ${o.status === 'handed' ? 'present' : o.status === 'cancelled' ? 'absent' : 'late'}">${t(o.status === 'new' ? 'Ready at reception' : o.status === 'handed' ? 'Received' : 'Cancelled')}</span></div>`).join('')}</div>` : ''}
+    </div>`;
+  },
+  bind(root, ctx) {
+    root.addEventListener('click', async (e) => {
+      const c = e.target.closest('[data-act=cat]'); if (c) { ctx.state.cat = c.dataset.c; return ctx.refresh(); }
+      const b = e.target.closest('[data-act=buy]'); if (!b) return;
+      if (b.getAttribute('aria-disabled')) return toast(t('Not enough coins yet — keep learning!'), 'info');
+      if (!(await confirmBox(t('Buy "{x}" for {n} coins?', { x: b.dataset.name, n: b.dataset.price }), t('Buy')))) return;
+      try { const o = await api.buy(b.dataset.id); toast(t('Done! Show code {c} at reception.', { c: o.code })); ctx.refresh(); }
+      catch (err) { toast(t(err.message), 'err'); }
+    });
+  },
+};
+
+// ---------------- NEWS & EVENTS ----------------
+export const news = {
+  title: 'News & events',
+  async render(ctx) {
+    const posts = await api.posts();
+    const tab = ctx.state.tab || 'events';
+    const now = new Date();
+    const evs = posts.filter((p) => p.kind === 'event').sort((a, b) => new Date(a.event_at) - new Date(b.event_at));
+    const upcoming = evs.filter((e) => !e.event_at || new Date(e.event_at) > new Date(now - 3 * 3600e3));
+    const nws = posts.filter((p) => p.kind === 'news');
+    const canJoin = ctx.me.role === 'student';
+    return `<div class="page">
+      ${seg([['events', t('Events')], ['news', t('News')]], tab)}
+      ${tab === 'events' ? `<div class="list">${upcoming.length ? upcoming.map((e, i) => `<div class="ev-big c${i % 3}">
+          ${icon(i % 3 === 0 ? 'mic' : i % 3 === 1 ? 'clip' : 'film', 110, 1.2)}
+          <div class="ev-tags"><span>${esc(e.event_at ? fmtDateTime(e.event_at) : '')}</span>${e.points ? `<span class="goldtag">+${e.points} ${t('pts')}</span>` : ''}</div>
+          <b>${esc(e.title)}</b>${e.body ? `<p>${esc(e.body)}</p>` : ''}${e.place ? `<small>${icon('pin', 14)} ${esc(e.place)}</small>` : ''}
+          <div class="ev-foot"><small>${e.going ? t('{n} going', { n: e.going }) : ''}</small>${canJoin ? `<button class="btn ${e.joined ? 'outline-w' : 'white'}" data-act="join" data-id="${e.id}" data-j="${e.joined ? 0 : 1}">${e.joined ? t('Joined ✓') : t('Join')}</button>` : ''}</div>
+        </div>`).join('') : emptyState(t('No upcoming events'))}</div>`
+      : `<div class="list">${nws.length ? nws.map((n) => `<article class="card news-item">${n.pinned ? `<span class="pill absent">${t('Pinned')}</span>` : ''}<small class="muted">${esc(fmtDate(n.created_at, { day: 'numeric', month: 'long' }))}</small><h3>${esc(n.title)}</h3>${n.image_url ? `<img src="${esc(n.image_url)}" alt="" loading="lazy">` : ''}${n.body ? `<p>${esc(n.body)}</p>` : ''}<small class="muted">${t('Posted by Motive Academy')}</small></article>`).join('') : emptyState(t('No news yet'))}</div>`}
+    </div>`;
+  },
+  bind(root, ctx) {
+    root.addEventListener('click', async (e) => {
+      const s = e.target.closest('[data-seg]'); if (s) { ctx.state.tab = s.dataset.seg; return ctx.refresh(); }
+      const b = e.target.closest('[data-act=join]'); if (!b) return;
+      b.disabled = true;
+      try { await api.joinEvent(b.dataset.id, b.dataset.j === '1'); if (b.dataset.j === '1') toast(t("You're in! Points are added when you attend.")); ctx.refresh(); }
+      catch (err) { toast(t(err.message), 'err'); b.disabled = false; }
+    });
+  },
+};
+
+// ---------------- PROFILE ----------------
+export const me = {
+  title: 'My profile', back: true,
+  async render(ctx) {
+    const isStudentView = ctx.me.role === 'student' || ctx.me.role === 'parent';
+    const led = isStudentView && ctx.sid ? await api.ledger(ctx.sid) : [];
+    return `<div class="page">
+      <div class="card profile"><span class="avatar lg">${esc(initials(ctx.me.full_name))}</span><div><b>${esc(ctx.me.full_name)}</b><small>+998 ${esc(String(ctx.me.phone || '').replace(/^998/, ''))} · ${t(cap(ctx.me.role))}</small></div></div>
+      <div class="card"><label class="lbl" for="lang">${icon('globe', 18)} ${t('Language')}</label>
+        <div class="seg" id="lang">${LANGS.map(([k, l]) => `<button class="${k === lang() ? 'on' : ''}" data-act="lang" data-l="${k}">${l}</button>`).join('')}</div></div>
+      ${led.length ? `<h2 class="h2">${t('Points history')}</h2><div class="card">${led.map((l) => `<div class="row-item"><span>${esc(t(l.reason.startsWith('Shop: ') ? 'Shop' : l.reason))}${l.reason.startsWith('Shop: ') ? ': ' + esc(l.reason.slice(6)) : ''}<small>${esc(fmtDate(l.created_at))}</small></span><span class="b">${l.points ? `<span class="gold">+${l.points}</span> ` : ''}<span class="${l.coins < 0 ? 'r' : 'muted'}">${l.coins > 0 ? '+' : ''}${l.coins} ${t('coins')}</span></span></div>`).join('')}</div>` : ''}
+      <div class="card about"><img src="assets/logo.png" alt="Motive Academy — Where Leaders Learn." class="about-logo"><small class="muted center">${t('Install: open the browser menu and choose “Add to Home screen”.')}</small></div>
+      <button class="btn ghost full" data-act="logout">${icon('logout', 18)} ${t('Log out')}</button>
+    </div>`;
+  },
+  bind(root, ctx) {
+    root.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'lang') { setLang(b.dataset.l); ctx.rerenderAll(); }
+      if (b.dataset.act === 'logout') { await api.logout(); location.hash = ''; location.reload(); }
+    });
+  },
+};

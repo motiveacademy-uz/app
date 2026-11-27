@@ -1,0 +1,12 @@
+// Offline support: keeps the app shell cached; data always comes fresh from the internet.
+const CACHE = 'motive-v1';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/api.js', 'js/ui.js', 'js/i18n.js', 'js/config.js', 'js/store.js',
+  'js/screens-student.js', 'js/screens-staff.js', 'js/api-demo.js', 'assets/logo.png', 'assets/icons/icon-192.png'];
+self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  // network first, cache as fallback (so updates arrive immediately)
+  e.respondWith(fetch(e.request).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
+});
