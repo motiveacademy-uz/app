@@ -112,6 +112,7 @@ export const aHome = {
         <a class="card row-card" href="#/a/posts?new=1"><div><b>${t('Post news or an event')}</b><small>${t('Students and parents see it in the app')}</small></div>${icon('plus')}</a>
         <a class="card row-card" href="#/a/people?new=1"><div><b>${t('Add a student, parent or teacher')}</b><small>${t('Creates their login')}</small></div>${icon('plus')}</a>
         <a class="card row-card" href="#/t/home"><div><b>${t('Mark attendance')}</b><small>${t('For any group')}</small></div>${icon('chev')}</a>
+        <a class="card row-card" href="#/me"><div><b>${t('My profile')}</b><small>${t('Language')} · ${t('Log out')}</small></div>${icon('chev')}</a>
       </div>
     </div>`;
   },
