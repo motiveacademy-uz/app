@@ -66,17 +66,30 @@ To update the app later, upload the changed files again (same names) — phones 
 7. **Posts → New post** for news and events. For events, tick who attended (people icon) — they get the points.
 8. **Shop → Items**: change names, prices and stock; **Orders**: press *Handed* when a student collects a prize.
 
-### Points & coins (automatic)
-| Action | Points | Coins |
-|---|---|---|
-| Attend a lesson on time | +10 | +5 |
-| Attend a lesson (late) | +5 | +2 |
-| Homework before the deadline | +15 | +10 |
-| Homework after the deadline | +5 | 0 |
-| Take part in an event | event's points | +15 |
+### Points, coins and prizes (automatic)
+Run `supabase/02_rewards.sql` once (SQL Editor → paste → Run). After that, points are added by themselves:
 
-Points decide the rankings and never go down. Coins are spent in the shop.
-Change the numbers in Supabase → **Table Editor → points_rules**.
+| What happens | Points | How it is checked |
+|---|---|---|
+| Lesson attended on time | +20 | teacher marks **P** (late **L** = 0, absent **A** = 0) |
+| Active participation | +5 | teacher taps ★ next to the student |
+| Homework done fully | +15 | teacher taps **Check → Fully** (the student can press "I've done it" first) |
+| Perfect week (no absences) | +50 | automatic, every night, for the week that ended |
+| Perfect month (all lessons + all homework fully) | +150 | automatic, at the start of the next month |
+| Monthly test 70%+ | +70 | teacher adds the result and ticks **Monthly test** |
+| Best monthly test score in the group (70%+) | +100 | automatic (instead of +70) |
+| Paid between the 1st and 5th | +50 | automatic when the payment is marked paid |
+| Friend joined and paid the first month | +200 | admin sets "Who brought them?" on the new student |
+| Birthday | +100 | automatic on the day (admin enters the birthday) |
+| Level passed | +250 | teacher: **Results → Level passed** |
+
+**100 points = 1 coin** (automatic). Points decide the rankings and never go down; coins are spent in the shop.
+Points and coins students already had (for example from the old CRM) stay exactly as they were.
+
+Shop guard rails: 1 discount per student per month · "Skip one homework" once a month · items marked
+*needs approval* wait in **Shop → Orders** until you press **Approve** (or ✕ to reject: coins go back) ·
+a 4 000 000 so'm monthly prize budget (Dashboard shows how much is used).
+Change any number in Supabase → **Table Editor → points_rules** (points) or **app_settings** (100 points per coin, budget).
 
 ---
 
