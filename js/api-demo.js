@@ -1,18 +1,42 @@
 import { store } from './store.js';
 // DEMO data source: realistic sample data kept in this browser only.
 // It mirrors the Supabase rules (points, coins, shop, rankings) so the app behaves the same.
-const KEY = 'motive-demo-v1';
+const KEY = 'motive-demo-v2';
 const uid = () => Math.random().toString(36).slice(2, 10);
 const iso = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const wd = (d) => ((new Date(d).getDay() + 6) % 7) + 1; // 1 = Monday
 
 let db, session;
+// same rules as supabase/02_rewards.sql — points only; 100 points = 1 coin
 const RULES = {
-  attendance_present: [10, 5, 'Attend a lesson on time'], attendance_late: [5, 2, 'Attend a lesson (late)'],
-  homework_on_time: [15, 10, 'Homework before the deadline'], homework_late: [5, 0, 'Homework after the deadline'],
-  event_attended: [20, 15, 'Take part in an event'],
+  attendance_present: [20, 0, 'Attend a lesson on time'], participation: [5, 0, 'Active participation in the lesson'],
+  homework_full: [15, 0, 'Homework completed fully'], perfect_week: [50, 0, 'Perfect week (no absences)'],
+  perfect_month: [150, 0, 'Perfect month (all lessons and all homework)'], monthly_test: [70, 0, 'Monthly test 70% or higher'],
+  monthly_test_top: [100, 0, 'Best monthly test score in the group (70%+)'], early_payment: [50, 0, 'Pay between the 1st and 5th of the month'],
+  referral: [200, 0, 'Bring a friend who enrolls and pays'], birthday: [100, 0, 'Birthday bonus'], level_passed: [250, 0, 'Level passed'],
+  event_attended: [20, 0, 'Take part in an event'],
 };
+const PPC = 100, BUDGET = 4000000;
+const SHOP = [
+  ['Gummy bears / candy pack', 'Snacks', 2, 5000], ['Popcorn pack', 'Snacks', 2, 5000], ['Croissant or pastry', 'Snacks', 2, 7000], ['Pepsi / Coca-Cola 0.5 l', 'Snacks', 3, 8000],
+  ['Chocolate bar (KitKat, Snickers…)', 'Snacks', 3, 8000], ['Chips (Lay\'s small)', 'Snacks', 3, 8000], ['Ice cream', 'Snacks', 4, 10000], ['Energy drink (Burn / Adrenaline Rush)', 'Snacks', 6, 15000],
+  ['Oreo 100 g', 'Snacks', 6, 14000], ['Alpen Gold', 'Snacks', 6, 15000], ['Milkshake or smoothie', 'Snacks', 8, 20000],
+  ['Essential 2,500 words', 'Books', 7, 15000], ['1984 — George Orwell', 'Books', 10, 20000], ['Animal Farm — George Orwell', 'Books', 10, 20000], ['Atomic Habits — James Clear', 'Books', 10, 20000],
+  ['Grammar in Use — Murphy', 'Books', 15, 30000], ['The Alchemist — Paulo Coelho', 'Books', 15, 30000], ['The Little Prince', 'Books', 15, 30000], ['Navigate (A1–B2 level)', 'Books', 30, 60000],
+  ['Surrounded by Idiots — Thomas Erikson', 'Books', 30, 60000], ['Harry Potter (any book)', 'Books', 30, 60000], ['Rich Dad Poor Dad — Kiyosaki', 'Books', 30, 60000],
+  ['Branded pen', 'Merch', 3, 5000], ['Sticker pack (logo + English phrases)', 'Merch', 3, 7500], ['Lanyard with card holder', 'Merch', 5, 12500], ['Branded mug', 'Merch', 15, 40000],
+  ['Branded water bottle', 'Merch', 18, 45000], ['Branded notebook / planner', 'Merch', 20, 50000], ['Tote bag with center logo', 'Merch', 20, 50000], ['Cap / snapback with logo', 'Merch', 20, 35000],
+  ['Center T-shirt', 'Merch', 35, 85000], ['Center hoodie', 'Merch', 45, 100000],
+  ['Phone stand / ring holder', 'Gadgets', 5, 10000], ['Wired earphones', 'Gadgets', 30, 60000], ['Smart watch', 'Gadgets', 40, 150000], ['Power bank (20,000 mAh)', 'Gadgets', 50, 130000],
+  ['Bluetooth mini speaker', 'Gadgets', 65, 162500], ['Wireless earbuds (basic)', 'Gadgets', 70, 150000],
+  ['Samsung Galaxy Tab', 'Gadgets', 350, 2000000, true, null, 'Manager approval'], ['Samsung Galaxy A56', 'Gadgets', 500, 4800000, true, null, 'Manager approval'], ['iPhone 17 Pro Max', 'Gadgets', 1200, 20000000, true, null, 'Manager approval'],
+  ["25% off next month's fee", 'Discounts', 25, null, false, null, '1 discount per month'], ["50% off next month's fee", 'Discounts', 50, null, false, null, '1 discount per month'],
+  ['Free month (100% off)', 'Discounts', 80, null, true, null, 'Needs 6+ months of study · manager approval'],
+  ['English game tournament entry', 'Experiences', 5, null, false, null, 'Monthly event'], ['Skip one homework', 'Experiences', 5, null, true, 1, 'Once a month · teacher approval'],
+  ['Movie / English lesson (group vote)', 'Experiences', 7, null, true, null, 'Starts when half of the group votes'], ['Choose the lesson topic for one class', 'Experiences', 10, null, true, null, 'Teacher approval'],
+  ['1-on-1 session with a teacher (20 min)', 'Experiences', 20, null, true, null, 'Booked in advance'], ['VIP Student badge in the app', 'Experiences', 30, null, false, null, 'Shown to everyone in the rankings', 'vip'],
+];
 
 function seed() {
   let r = 42; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
@@ -35,17 +59,8 @@ function seed() {
   const members = [['g1', 's1'], ['g1', 's2'], ['g1', 's3'], ['g1', 's4'], ['g1', 's7'], ['g2', 's1'], ['g2', 's4'], ['g2', 's6'], ['g3', 's5'], ['g3', 's9'], ['g4', 's8'], ['g4', 's9']];
   db = { people, courses, groups, members, links: [['p1', 's1'], ['p1', 's6']], attendance: [], homework: [], hwDone: [], results: [], payments: [], ledger: [], orders: [], joins: [],
     branches: [{ id: 'b1', name: 'Samarkand', address: 'Shukhrat st. 27' }],
-    shop: [
-      { id: 'i1', name: 'Motive Academy notebook', category: 'Study', price: 120, stock: 30, active: true },
-      { id: 'i2', name: 'Pen & highlighter set', category: 'Study', price: 60, stock: null, active: true },
-      { id: 'i3', name: 'Free IELTS mock exam', category: 'Rewards', price: 200, stock: null, active: true },
-      { id: 'i4', name: 'Extra speaking session', category: 'Rewards', price: 300, stock: 10, active: true },
-      { id: 'i5', name: 'Water bottle', category: 'Merch', price: 250, stock: 15, active: true },
-      { id: 'i6', name: 'Motive Academy T-shirt', category: 'Merch', price: 400, stock: 20, active: true },
-      { id: 'i7', name: 'Motive Academy hoodie', category: 'Merch', price: 900, stock: 8, active: true },
-      { id: 'i8', name: '10% off next month', category: 'Rewards', price: 1000, stock: null, active: true },
-    ],
-    posts: [] };
+    shop: SHOP.map(([name, category, price, cost_sums, needs_approval = false, per_month = null, note = null, effect = null], i) => ({ id: 'i' + (i + 1), name, category, price, cost_sums, needs_approval, per_month, note, effect, stock: null, active: true, sort: i })),
+    awards: [], posts: [] };
   const today = new Date(); today.setHours(12, 0, 0, 0);
   // attendance for the last 6 weeks
   for (let k = 42; k >= 1; k--) {
@@ -55,7 +70,7 @@ function seed() {
       for (const [gid, sid] of members) {
         if (gid !== g.id) continue;
         const x = rnd(); const st = x < 0.84 ? 'present' : x < 0.93 ? 'late' : 'absent';
-        addAttendance(g.id, sid, iso(d), st, g.teacher_id, d);
+        addAttendance(g.id, sid, iso(d), st, g.teacher_id, d, st !== 'absent' && rnd() < 0.3);
       }
     }
   }
@@ -71,7 +86,8 @@ function seed() {
   for (const [gid, title, description, days] of hw) {
     const h = { id: uid(), group_id: gid, title, description, due_at: addDays(today, days).toISOString(), created_by: groups.find((g) => g.id === gid).teacher_id, created_at: addDays(today, days - 4).toISOString() };
     db.homework.push(h);
-    if (days < 0) for (const [g2, sid] of members) if (g2 === gid && rnd() < 0.8) markDone(h.id, sid, addDays(today, days - 1).toISOString());
+    if (days < 0) for (const [g2, sid] of members) if (g2 === gid && rnd() < 0.8) checkHw(h.id, sid, rnd() < 0.85 ? 'full' : 'partial', addDays(today, days).toISOString());
+    if (days >= 0) for (const [g2, sid] of members) if (g2 === gid && rnd() < 0.3) db.hwDone.push({ homework_id: h.id, student_id: sid, done_at: new Date().toISOString(), status: 'submitted' });
   }
   // results
   const ielts = [5.5, 5.5, 6.0, 6.0, 6.5, 6.5];
@@ -95,34 +111,46 @@ function seed() {
     { id: uid(), kind: 'news', title: 'New IELTS evening group starts next month', body: 'A B1→B2 group at 19:00, Monday to Friday. Places are limited — register at reception or message the admin.', pinned: true, created_at: addDays(today, -1).toISOString() },
     { id: uid(), kind: 'news', title: 'Hoodies have arrived in the coin shop', body: 'Collect 900 coins and pick yours up at reception.', pinned: false, created_at: addDays(today, -8).toISOString() },
   );
+  // points brought over from the old CRM (they already include their coins)
+  [['s1', 2400, 14], ['s2', 2100, 11], ['s3', 2650, 16], ['s4', 1900, 9], ['s5', 1500, 7], ['s6', 1200, 5], ['s7', 1750, 8], ['s8', 900, 4], ['s9', 1300, 6]]
+    .forEach(([sid, p, c]) => db.ledger.push({ student_id: sid, points: p, coins: c, reason: 'Imported from the old CRM', ref: 'import:' + sid, converts: false, created_at: addDays(today, -45).toISOString() }));
+  people.find((p) => p.id === 's3').birth_date = iso(addDays(today, 9)).replace(/^\d{4}/, '2010');
+  people.find((p) => p.id === 's7').referred_by = 's1';
   // one past order
-  db.orders.push({ id: uid(), student_id: 's1', item_id: 'i2', price: 60, code: 'MA-7K2QD', status: 'handed', created_at: addDays(today, -12).toISOString() });
-  db.ledger.push({ student_id: 's1', points: 0, coins: -60, reason: 'Shop: Pen & highlighter set', ref: 'order:' + db.orders[0].id, created_at: addDays(today, -12).toISOString() });
+  db.orders.push({ id: uid(), student_id: 's1', item_id: 'i23', price: 3, cost_sums: 5000, code: 'MA-7K2QD', status: 'handed', created_at: addDays(today, -12).toISOString() });
+  db.ledger.push({ student_id: 's1', points: 0, coins: -3, reason: 'Shop: Branded pen', ref: 'order:' + db.orders[0].id, converts: false, created_at: addDays(today, -12).toISOString() });
+  db.awards.push({ month: iso(new Date(today.getFullYear(), today.getMonth(), 1)), group_id: 'g1', student_id: 's3' });
   save();
 }
 const at = (d, days, h) => { const x = addDays(d, days); x.setHours(h, 0, 0, 0); return x.toISOString(); };
 
+const unaward = (sid, ref) => { db.ledger = db.ledger.filter((l) => !(l.ref === ref && l.student_id === sid)); };
 function award(sid, key, ref, reason, pOverride, when) {
-  db.ledger = db.ledger.filter((l) => !(l.ref === ref && l.student_id === sid));
-  const [p, c] = RULES[key];
-  db.ledger.push({ student_id: sid, points: pOverride ?? p, coins: c, reason, ref, created_at: (when ? new Date(when) : new Date()).toISOString() });
+  unaward(sid, ref);
+  const p = pOverride ?? RULES[key][0];
+  if (p) db.ledger.push({ student_id: sid, points: p, coins: 0, reason, ref, converts: true, created_at: (when ? new Date(when) : new Date()).toISOString() });
 }
-function addAttendance(gid, sid, date, status, by, when) {
+function addAttendance(gid, sid, date, status, by, when, participated = false) {
   let a = db.attendance.find((x) => x.group_id === gid && x.student_id === sid && x.lesson_date === date);
   if (!a) { a = { id: uid(), group_id: gid, student_id: sid, lesson_date: date }; db.attendance.push(a); }
-  a.status = status; a.marked_by = by;
-  const ref = 'attendance:' + a.id;
-  if (status === 'present') award(sid, 'attendance_present', ref, 'Lesson attended', null, when);
-  else if (status === 'late') award(sid, 'attendance_late', ref, 'Lesson attended (late)', null, when);
-  else db.ledger = db.ledger.filter((l) => l.ref !== ref);
+  a.status = status; a.marked_by = by; a.participated = !!participated && status !== 'absent';
+  if (status === 'present') award(sid, 'attendance_present', 'attendance:' + a.id, 'Lesson attended on time', null, when);
+  else unaward(sid, 'attendance:' + a.id);
+  if (a.participated) award(sid, 'participation', 'participation:' + a.id, 'Active participation', null, when);
+  else unaward(sid, 'participation:' + a.id);
 }
-function markDone(hid, sid, when) {
-  if (db.hwDone.some((d) => d.homework_id === hid && d.student_id === sid)) return;
-  const done_at = when || new Date().toISOString();
-  db.hwDone.push({ homework_id: hid, student_id: sid, done_at });
-  const h = db.homework.find((x) => x.id === hid);
-  const onTime = !h.due_at || new Date(done_at) <= new Date(h.due_at);
-  award(sid, onTime ? 'homework_on_time' : 'homework_late', 'homework:' + hid, onTime ? 'Homework on time' : 'Homework (late)', null, done_at);
+function checkHw(hid, sid, status, when) {
+  db.hwDone = db.hwDone.filter((d) => !(d.homework_id === hid && d.student_id === sid));
+  if (status) db.hwDone.push({ homework_id: hid, student_id: sid, done_at: when || new Date().toISOString(), status });
+  if (status === 'full') award(sid, 'homework_full', 'homework:' + hid, 'Homework completed fully', null, when);
+  else unaward(sid, 'homework:' + hid);
+}
+function recomputeTest(gid, title) {
+  const rows = db.results.filter((r) => r.group_id === gid && r.title === title && r.kind === 'monthly');
+  const ref = 'monthly_test:' + gid + '|' + title;
+  db.ledger = db.ledger.filter((l) => l.ref !== ref);
+  const top = Math.max(...rows.map((r) => r.score / r.max_score));
+  rows.forEach((r) => { const pct = r.score / r.max_score; if (pct >= 0.7) db.ledger.push({ student_id: r.student_id, points: pct >= top ? 100 : 70, coins: 0, reason: (pct >= top ? 'Best monthly test score: ' : 'Monthly test 70%+: ') + title, ref, converts: true, created_at: new Date().toISOString() }); });
 }
 const save = () => store.set(KEY, JSON.stringify(db));
 const wait = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 120));
@@ -134,7 +162,12 @@ const me = () => session && person(session);
 function need(...roles) { const m = me(); if (!m || !roles.includes(m.role)) throw new Error('Not allowed'); return m; }
 function canSee(sid) { const m = me(); if (!m) return false; return m.role === 'admin' || m.id === sid || db.links.some((l) => l[0] === m.id && l[1] === sid) || (m.role === 'teacher' && groupsOf(sid).some((g) => g.teacher_id === m.id)); }
 function guard(sid) { if (!canSee(sid)) throw new Error('Not allowed'); }
-const bal = (sid) => db.ledger.filter((l) => l.student_id === sid).reduce((a, l) => ({ points: a.points + l.points, coins: a.coins + l.coins }), { points: 0, coins: 0 });
+function bal(sid) {
+  const L = db.ledger.filter((l) => l.student_id === sid);
+  const conv = L.filter((l) => l.converts !== false).reduce((a, l) => a + l.points, 0);
+  return { points: L.reduce((a, l) => a + l.points, 0), coins: L.reduce((a, l) => a + l.coins, 0) + Math.floor(conv / PPC), next_coin: PPC - (conv % PPC) };
+}
+const monthStart = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); };
 
 const api = {
   async init() {
@@ -147,7 +180,7 @@ const api = {
     { role: 'teacher', name: 'Dilnoza Rashidova', phone: '901000001' }, { role: 'admin', name: 'Abdulaziz Mardonov', phone: '901000000' },
   ],
   resetDemo() { store.remove(KEY); seed(); },
-  async me() { const m = me(); return m ? wait({ id: m.id, full_name: m.full_name, role: m.role, phone: m.phone }) : null; },
+  async me() { const m = me(); return m ? wait({ id: m.id, full_name: m.full_name, role: m.role, phone: m.phone, vip: !!m.vip }) : null; },
   async login(phone, password) {
     const digits = String(phone).replace(/\D/g, '').replace(/^998/, '');
     const p = db.people.find((x) => x.phone === digits);
@@ -194,13 +227,14 @@ const api = {
     return wait(db.homework.filter((h) => gids.includes(h.group_id)).map((h) => {
       const d = db.hwDone.find((x) => x.homework_id === h.id && x.student_id === sid);
       const g = group(h.group_id);
-      return { ...h, group: g.name, course: course(g.course_id).name, teacher: person(h.created_by)?.full_name, done: !!d, done_at: d?.done_at };
+      return { ...h, group: g.name, course: course(g.course_id).name, teacher: person(h.created_by)?.full_name, done: !!d, done_at: d?.done_at, status: d?.status || null };
     }).sort((a, b) => (a.due_at || '').localeCompare(b.due_at || '')));
   },
   async setHomeworkDone(hid, done) {
     const m = need('student');
-    if (done) markDone(hid, m.id);
-    else { db.hwDone = db.hwDone.filter((d) => !(d.homework_id === hid && d.student_id === m.id)); db.ledger = db.ledger.filter((l) => !(l.ref === 'homework:' + hid && l.student_id === m.id)); }
+    const cur = db.hwDone.find((d) => d.homework_id === hid && d.student_id === m.id);
+    if (done && !cur) db.hwDone.push({ homework_id: hid, student_id: m.id, done_at: new Date().toISOString(), status: 'submitted' });
+    if (!done && cur && cur.status === 'submitted') db.hwDone = db.hwDone.filter((d) => d !== cur);
     save(); return wait(true);
   },
   async results(sid) {
@@ -214,6 +248,8 @@ const api = {
   async balance(sid) { guard(sid); return wait(bal(sid)); },
   async ledger(sid) { guard(sid); return wait(db.ledger.filter((l) => l.student_id === sid).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 30)); },
   async rules() { return wait(Object.values(RULES).map(([points, coins, label]) => ({ points, coins, label }))); },
+  async runRewards() { return true; },
+  async wallOfFame() { const m = iso(monthStart()); return wait(db.awards.filter((a) => a.month === m).map((a) => ({ ...a, full_name: person(a.student_id)?.full_name, group_name: group(a.group_id)?.name }))); },
   async ranking(scope, period, sid) {
     sid = sid || me()?.id; guard(sid);
     const since = period === 'week' ? addDays(new Date(), -7) : period === 'month' ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(0);
@@ -222,21 +258,30 @@ const api = {
     else if (scope === 'course') { const cs = groupsOf(sid).map((g) => g.course_id); pool = db.members.filter((m) => cs.includes(group(m[0]).course_id)).map((m) => m[1]); }
     else pool = db.people.filter((p) => p.role === 'student' && p.branch_id === person(sid).branch_id).map((p) => p.id);
     pool = [...new Set(pool)];
-    const rows = pool.map((id) => ({ student_id: id, full_name: person(id).full_name, points: db.ledger.filter((l) => l.student_id === id && new Date(l.created_at) >= since).reduce((a, l) => a + l.points, 0), is_me: id === sid }))
+    const rows = pool.map((id) => ({ student_id: id, full_name: person(id).full_name, points: db.ledger.filter((l) => l.student_id === id && new Date(l.created_at) >= since).reduce((a, l) => a + l.points, 0), is_me: id === sid, vip: !!person(id).vip }))
       .sort((a, b) => b.points - a.points || a.full_name.localeCompare(b.full_name));
     rows.forEach((r, i) => { r.place = i > 0 && rows[i - 1].points === r.points ? rows[i - 1].place : i + 1; });
     return wait(rows);
   },
-  async shop() { return wait(db.shop.filter((i) => i.active)); },
+  async shop() { return wait(db.shop.filter((i) => i.active).sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))); },
   async buy(itemId) {
     const m = need('student');
     const it = db.shop.find((i) => i.id === itemId && i.active);
     if (!it) throw new Error('Item not available');
     if (it.stock !== null && it.stock <= 0) throw new Error('Out of stock');
     if (bal(m.id).coins < it.price) throw new Error('Not enough coins');
-    const o = { id: uid(), student_id: m.id, item_id: it.id, price: it.price, code: 'MA-' + uid().slice(0, 5).toUpperCase(), status: 'new', created_at: new Date().toISOString() };
-    db.orders.push(o); db.ledger.push({ student_id: m.id, points: 0, coins: -it.price, reason: 'Shop: ' + it.name, ref: 'order:' + o.id, created_at: o.created_at });
+    const m0 = monthStart();
+    const mine = db.orders.filter((o) => o.student_id === m.id && o.status !== 'cancelled' && new Date(o.created_at) >= m0);
+    if (it.per_month && mine.filter((o) => o.item_id === it.id).length >= it.per_month) throw new Error('Monthly limit for this item reached');
+    if (it.category === 'Discounts' && mine.some((o) => db.shop.find((i) => i.id === o.item_id)?.category === 'Discounts')) throw new Error('Only one discount per month');
+    if (it.cost_sums && !it.needs_approval) {
+      const spent = db.orders.filter((o) => o.status !== 'cancelled' && new Date(o.created_at) >= m0).reduce((a, o) => a + (o.cost_sums || 0), 0);
+      if (spent + it.cost_sums > BUDGET) throw new Error('The prize budget for this month is used up. Please try again next month.');
+    }
+    const o = { id: uid(), student_id: m.id, item_id: it.id, price: it.price, cost_sums: it.cost_sums, code: 'MA-' + uid().slice(0, 5).toUpperCase(), status: it.needs_approval ? 'pending' : 'new', created_at: new Date().toISOString() };
+    db.orders.push(o); db.ledger.push({ student_id: m.id, points: 0, coins: -it.price, reason: 'Shop: ' + it.name, ref: 'order:' + o.id, converts: false, created_at: o.created_at });
     if (it.stock !== null) it.stock--;
+    if (it.effect === 'vip' && o.status === 'new') person(m.id).vip = true;
     save(); return wait({ ...o, name: it.name });
   },
   async orders(sid) { guard(sid); return wait(db.orders.filter((o) => o.student_id === sid).map((o) => ({ ...o, name: db.shop.find((i) => i.id === o.item_id)?.name })).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
@@ -260,12 +305,21 @@ const api = {
       schedule: g.schedule.map(([weekday, start, end]) => ({ weekday, start, end })),
       students: db.members.filter((x) => x[0] === g.id).map((x) => ({ id: x[1], full_name: person(x[1]).full_name })).sort((a, b) => a.full_name.localeCompare(b.full_name)) })));
   },
-  async groupAttendance(gid, date) { need('teacher', 'admin'); const o = {}; db.attendance.filter((a) => a.group_id === gid && a.lesson_date === date).forEach((a) => (o[a.student_id] = a.status)); return wait(o); },
-  async saveAttendance(gid, date, marks) { const m = need('teacher', 'admin'); Object.entries(marks).forEach(([sid, st]) => addAttendance(gid, sid, date, st, m.id)); save(); return wait(true); },
+  async groupAttendance(gid, date) { need('teacher', 'admin'); const o = {}; db.attendance.filter((a) => a.group_id === gid && a.lesson_date === date).forEach((a) => (o[a.student_id] = { status: a.status, participated: !!a.participated })); return wait(o); },
+  async saveAttendance(gid, date, marks) { const m = need('teacher', 'admin'); Object.entries(marks).forEach(([sid, x]) => x && x.status && addAttendance(gid, sid, date, x.status, m.id, null, x.participated)); save(); return wait(true); },
+  async homeworkChecks(hid, gid) { need('teacher', 'admin'); return wait(db.members.filter((x) => x[0] === gid).map((x) => ({ id: x[1], full_name: person(x[1]).full_name, status: db.hwDone.find((d) => d.homework_id === hid && d.student_id === x[1])?.status || null })).sort((a, b) => a.full_name.localeCompare(b.full_name))); },
+  async setHomeworkCheck(hid, sid, status) { need('teacher', 'admin'); checkHw(hid, sid, status); save(); return wait(true); },
+  async awardLevel(sid, level) { need('teacher', 'admin'); award(sid, 'level_passed', 'level:' + level.trim().toLowerCase(), 'Level passed: ' + level.trim()); save(); return wait(true); },
+  async nominate(gid, sid) { need('teacher', 'admin'); const m = iso(monthStart()); db.awards = db.awards.filter((a) => !(a.group_id === gid && a.month === m)); if (sid) db.awards.push({ month: m, group_id: gid, student_id: sid }); save(); return wait(true); },
   async groupHomework(gid) { need('teacher', 'admin'); return wait(db.homework.filter((h) => h.group_id === gid).map((h) => ({ ...h, doneCount: db.hwDone.filter((d) => d.homework_id === h.id).length })).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
   async addHomework(gid, h) { const m = need('teacher', 'admin'); db.homework.push({ id: uid(), group_id: gid, title: h.title, description: h.description, due_at: h.due_at || null, created_by: m.id, created_at: new Date().toISOString() }); save(); return wait(true); },
   async deleteHomework(id) { need('teacher', 'admin'); db.homework = db.homework.filter((h) => h.id !== id); save(); return wait(true); },
-  async addResult(r) { const m = need('teacher', 'admin'); db.results.push({ id: uid(), ...r, score: Number(r.score), max_score: Number(r.max_score), taken_on: r.taken_on || iso(new Date()), created_by: m.id }); save(); return wait(true); },
+  async addResult(r) {
+    const m = need('teacher', 'admin');
+    db.results.push({ id: uid(), student_id: r.student_id, group_id: r.group_id, title: r.title, score: Number(r.score), max_score: Number(r.max_score), taken_on: r.taken_on || iso(new Date()), kind: r.monthly ? 'monthly' : 'test', created_by: m.id });
+    if (r.monthly) recomputeTest(r.group_id, r.title);
+    save(); return wait(true);
+  },
 
   // ---------- admin ----------
   async stats() {
@@ -274,7 +328,8 @@ const api = {
     const cur = db.payments.filter((p) => p.month === m0);
     return wait({ students: db.people.filter((p) => p.role === 'student' && p.active).length, groups: db.groups.length,
       dueCount: cur.filter((p) => p.status === 'due').length, dueSum: cur.filter((p) => p.status === 'due').reduce((a, p) => a + p.amount, 0),
-      paidSum: cur.filter((p) => p.status === 'paid').reduce((a, p) => a + p.amount, 0), newOrders: db.orders.filter((o) => o.status === 'new').length });
+      paidSum: cur.filter((p) => p.status === 'paid').reduce((a, p) => a + p.amount, 0), newOrders: db.orders.filter((o) => o.status === 'new' || o.status === 'pending').length,
+      budgetUsed: db.orders.filter((o) => o.status !== 'cancelled' && new Date(o.created_at) >= monthStart()).reduce((a, o) => a + (o.cost_sums || 0), 0), budget: BUDGET });
   },
   async people(role) {
     need('admin');
@@ -289,8 +344,10 @@ const api = {
     db.people.push(p);
     if (f.group_id && f.role === 'student') db.members.push([f.group_id, p.id]);
     if (f.child_id && f.role === 'parent') db.links.push([p.id, f.child_id]);
+    p.birth_date = f.birth_date || null; p.referred_by = f.referred_by || null;
     save(); return wait(p);
   },
+  async updatePerson(id, f) { need('admin'); Object.assign(person(id), { full_name: f.full_name, birth_date: f.birth_date || null, referred_by: f.referred_by || null }); save(); return wait(true); },
   async setActive(id, active) { need('admin'); person(id).active = active; save(); return wait(true); },
   async linkChild(parentId, childId) { need('admin'); if (!db.links.some((l) => l[0] === parentId && l[1] === childId)) db.links.push([parentId, childId]); save(); return wait(true); },
   async courses() { return wait(db.courses); },
@@ -320,7 +377,13 @@ const api = {
     }
     save(); return wait(n);
   },
-  async markPaid(id, method) { need('admin'); const p = db.payments.find((x) => x.id === id); p.status = 'paid'; p.method = method; p.paid_at = new Date().toISOString(); save(); return wait(true); },
+  async markPaid(id, method) {
+    need('admin'); const p = db.payments.find((x) => x.id === id); p.status = 'paid'; p.method = method; p.paid_at = new Date().toISOString();
+    const m = new Date(p.month + 'T00:00'); const by5 = new Date(m.getFullYear(), m.getMonth(), 5, 23, 59);
+    if (new Date(p.paid_at) <= by5) award(p.student_id, 'early_payment', 'early_payment:' + p.month.slice(0, 7), 'Paid on time (1st–5th)');
+    const ref = person(p.student_id).referred_by; if (ref) award(ref, 'referral', 'referral:' + p.student_id, 'Friend joined: ' + person(p.student_id).full_name);
+    save(); return wait(true);
+  },
   async markUnpaid(id) { need('admin'); const p = db.payments.find((x) => x.id === id); p.status = 'due'; p.method = null; p.paid_at = null; save(); return wait(true); },
   async createPost(p) { const m = need('admin'); db.posts.push({ id: uid(), kind: p.kind, title: p.title, body: p.body, event_at: p.event_at || null, place: p.place || null, points: Number(p.points) || 0, pinned: !!p.pinned, created_by: m.id, created_at: new Date().toISOString() }); save(); return wait(true); },
   async deletePost(id) { need('admin'); db.posts = db.posts.filter((p) => p.id !== id); db.joins = db.joins.filter((j) => j.post_id !== id); save(); return wait(true); },
@@ -331,9 +394,10 @@ const api = {
     if (attended) award(sid, 'event_attended', 'event:' + pid, 'Event attended', post.points || null); else db.ledger = db.ledger.filter((l) => !(l.ref === 'event:' + pid && l.student_id === sid));
     save(); return wait(true);
   },
-  async shopAdmin() { need('admin'); return wait(db.shop); },
+  async shopAdmin() { need('admin'); return wait([...db.shop].sort((a, b) => (b.active - a.active) || (a.sort ?? 99) - (b.sort ?? 99))); },
   async saveItem(it) {
-    need('admin'); const row = { name: it.name, category: it.category, price: Number(it.price), stock: it.stock === '' || it.stock == null ? null : Number(it.stock), active: it.active !== false };
+    need('admin'); const n0 = (v) => (v === '' || v == null ? null : Number(v));
+    const row = { name: it.name, category: it.category, price: Number(it.price), stock: n0(it.stock), active: it.active !== false, cost_sums: n0(it.cost_sums), needs_approval: !!it.needs_approval, per_month: n0(it.per_month), note: it.note || null };
     if (it.id) Object.assign(db.shop.find((x) => x.id === it.id), row); else db.shop.push({ id: uid(), ...row });
     save(); return wait(true);
   },
@@ -341,8 +405,9 @@ const api = {
   async setOrder(id, status) {
     need('admin'); const o = db.orders.find((x) => x.id === id);
     if (status === 'cancelled' && o.status !== 'cancelled') { db.ledger = db.ledger.filter((l) => l.ref !== 'order:' + id); const it = db.shop.find((i) => i.id === o.item_id); if (it.stock !== null) it.stock++; }
+    if (o.status === 'pending' && (status === 'new' || status === 'handed') && db.shop.find((i) => i.id === o.item_id)?.effect === 'vip') person(o.student_id).vip = true;
     o.status = status; save(); return wait(true);
   },
-  async bonus(sid, points, coins, reason) { need('admin'); db.ledger.push({ student_id: sid, points: Number(points) || 0, coins: Number(coins) || 0, reason: reason || 'Bonus', ref: 'bonus:' + uid(), created_at: new Date().toISOString() }); save(); return wait(true); },
+  async bonus(sid, points, coins, reason) { need('admin'); db.ledger.push({ student_id: sid, points: Number(points) || 0, coins: Number(coins) || 0, reason: reason || 'Bonus', ref: 'bonus:' + uid(), converts: true, created_at: new Date().toISOString() }); save(); return wait(true); },
 };
 export default api;

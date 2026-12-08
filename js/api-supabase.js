@@ -17,7 +17,7 @@ const uid = () => profile?.id;
 async function loadProfile() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { profile = null; return null; }
-  profile = ok(await sb.from('profiles').select('id, full_name, role, phone, active, branch_id').eq('id', session.user.id).maybeSingle());
+  profile = ok(await sb.from('profiles').select('id, full_name, role, phone, active, branch_id, vip').eq('id', session.user.id).maybeSingle());
   return profile;
 }
 
@@ -34,7 +34,7 @@ const api = {
     const p = profile || await loadProfile();
     if (!p) return null;
     if (!p.active) { await sb.auth.signOut(); profile = null; throw new Error('Your account is not active yet. Please contact the admin.'); }
-    return { id: p.id, full_name: p.full_name, role: p.role, phone: p.phone };
+    return { id: p.id, full_name: p.full_name, role: p.role, phone: p.phone, vip: !!p.vip };
   },
   async login(phone, password) {
     const { error } = await sb.auth.signInWithPassword({ email: emailOf(phone), password });
@@ -84,10 +84,10 @@ const api = {
     if (!ids.length) return [];
     const [hw, done] = await Promise.all([
       sb.from('homework').select('id, group_id, title, description, due_at, created_at, author:profiles!homework_created_by_fkey(full_name)').in('group_id', ids).order('due_at', { ascending: true, nullsFirst: false }).limit(100).then(ok),
-      sb.from('homework_done').select('homework_id, done_at').eq('student_id', sid).then(ok),
+      sb.from('homework_done').select('homework_id, done_at, status').eq('student_id', sid).then(ok),
     ]);
     return hw.map((h) => { const g = gs.find((x) => x.id === h.group_id); const d = done.find((x) => x.homework_id === h.id);
-      return { ...h, group: g?.name, course: g?.course, teacher: h.author?.full_name || '', done: !!d, done_at: d?.done_at }; });
+      return { ...h, group: g?.name, course: g?.course, teacher: h.author?.full_name || '', done: !!d, done_at: d?.done_at, status: d?.status || null }; });
   },
   async setHomeworkDone(hid, done) {
     if (done) ok(await sb.from('homework_done').insert({ homework_id: hid, student_id: uid() }));
@@ -102,11 +102,13 @@ const api = {
     const rows = ok(await sb.from('payments').select('id, month, amount, status, due_on, paid_at, method, groups(name)').eq('student_id', sid).order('month', { ascending: false }));
     return rows.map((p) => ({ ...p, amount: Number(p.amount), group: p.groups?.name || '' }));
   },
-  async balance(sid) { const r = ok(await sb.rpc('balance', { s: sid })); return r?.[0] || { points: 0, coins: 0 }; },
+  async balance(sid) { const r = ok(await sb.rpc('balance', { s: sid })); return r?.[0] || { points: 0, coins: 0, next_coin: 100 }; },
   async ledger(sid) { return ok(await sb.from('points_ledger').select('points, coins, reason, created_at').eq('student_id', sid).order('created_at', { ascending: false }).limit(30)); },
-  async rules() { return ok(await sb.from('points_rules').select('label, points, coins').order('points')); },
+  async rules() { return ok(await sb.from('points_rules').select('label, points, coins, sort').gt('points', 0).order('sort')); },
   async ranking(scope, period, sid) { return ok(await sb.rpc('ranking', { scope, period, who: sid || uid() })) || []; },
-  async shop() { return ok(await sb.from('shop_items').select('*').eq('active', true).order('price')); },
+  async shop() { return ok(await sb.from('shop_items').select('*').eq('active', true).order('sort').order('price')); },
+  async runRewards() { try { await sb.rpc('run_reward_jobs'); } catch { /* not installed yet */ } },
+  async wallOfFame() { try { return ok(await sb.rpc('wall_of_fame')); } catch { return []; } },
   async buy(itemId) {
     const o = ok(await sb.rpc('buy_item', { item: itemId }));
     const it = ok(await sb.from('shop_items').select('name').eq('id', itemId).maybeSingle());
@@ -143,11 +145,11 @@ const api = {
       students: (g.group_members || []).map((m) => m.student).filter(Boolean).sort((a, b) => a.full_name.localeCompare(b.full_name)) }));
   },
   async groupAttendance(gid, date) {
-    const rows = ok(await sb.from('attendance').select('student_id, status').eq('group_id', gid).eq('lesson_date', date));
-    return Object.fromEntries(rows.map((r) => [r.student_id, r.status]));
+    const rows = ok(await sb.from('attendance').select('student_id, status, participated').eq('group_id', gid).eq('lesson_date', date));
+    return Object.fromEntries(rows.map((r) => [r.student_id, { status: r.status, participated: !!r.participated }]));
   },
   async saveAttendance(gid, date, marks) {
-    const rows = Object.entries(marks).map(([student_id, status]) => ({ group_id: gid, student_id, lesson_date: date, status, marked_by: uid() }));
+    const rows = Object.entries(marks).filter(([, m]) => m && m.status).map(([student_id, m]) => ({ group_id: gid, student_id, lesson_date: date, status: m.status, participated: !!m.participated && m.status !== 'absent', marked_by: uid() }));
     if (rows.length) ok(await sb.from('attendance').upsert(rows, { onConflict: 'group_id,student_id,lesson_date' }));
     return true;
   },
@@ -157,7 +159,23 @@ const api = {
   },
   async addHomework(gid, h) { ok(await sb.from('homework').insert({ group_id: gid, title: h.title, description: h.description || null, due_at: h.due_at || null, created_by: uid() })); return true; },
   async deleteHomework(id) { ok(await sb.from('homework').delete().eq('id', id)); return true; },
-  async addResult(r) { ok(await sb.from('test_results').insert({ student_id: r.student_id, group_id: r.group_id, title: r.title, score: Number(r.score), max_score: Number(r.max_score), taken_on: r.taken_on || iso(new Date()), created_by: uid() })); return true; },
+  async addResult(r) { ok(await sb.from('test_results').insert({ student_id: r.student_id, group_id: r.group_id, title: r.title, score: Number(r.score), max_score: Number(r.max_score), taken_on: r.taken_on || iso(new Date()), kind: r.monthly ? 'monthly' : 'test', created_by: uid() })); return true; },
+  async homeworkChecks(hid, gid) {
+    const [mem, done] = await Promise.all([this.members(gid), sb.from('homework_done').select('student_id, status').eq('homework_id', hid).then(ok)]);
+    return mem.map((m) => ({ ...m, status: done.find((d) => d.student_id === m.id)?.status || null })).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  },
+  async setHomeworkCheck(hid, sid, status) {
+    if (!status) ok(await sb.from('homework_done').delete().eq('homework_id', hid).eq('student_id', sid));
+    else ok(await sb.from('homework_done').upsert({ homework_id: hid, student_id: sid, status, checked_by: uid(), checked_at: new Date().toISOString() }, { onConflict: 'homework_id,student_id' }));
+    return true;
+  },
+  async awardLevel(sid, level) { ok(await sb.rpc('award_level', { s: sid, level })); return true; },
+  async nominate(gid, sid) {
+    const month = iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+    ok(await sb.from('monthly_awards').delete().eq('group_id', gid).eq('month', month));
+    if (sid) ok(await sb.from('monthly_awards').insert({ group_id: gid, student_id: sid, month, created_by: uid() }));
+    return true;
+  },
 
   // ---------- admin ----------
   async stats() {
@@ -166,14 +184,16 @@ const api = {
       sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'student').eq('active', true),
       sb.from('groups').select('id', { count: 'exact', head: true }).eq('active', true),
       sb.from('payments').select('amount, status').eq('month', m0).then(ok),
-      sb.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'new'),
+      sb.from('orders').select('id', { count: 'exact', head: true }).in('status', ['new', 'pending']),
     ]);
     const due = pays.filter((p) => p.status === 'due');
+    let budget = { used: 0, budget: 4000000 };
+    try { const b = ok(await sb.rpc('prize_budget')); if (b?.[0]) budget = { used: Number(b[0].used), budget: Number(b[0].budget) }; } catch { /* not installed */ }
     return { students: st.count || 0, groups: gr.count || 0, dueCount: due.length, dueSum: due.reduce((a, p) => a + Number(p.amount), 0),
-      paidSum: pays.filter((p) => p.status === 'paid').reduce((a, p) => a + Number(p.amount), 0), newOrders: ord.count || 0 };
+      paidSum: pays.filter((p) => p.status === 'paid').reduce((a, p) => a + Number(p.amount), 0), newOrders: ord.count || 0, budgetUsed: budget.used, budget: budget.budget };
   },
   async people(role) {
-    let q = sb.from('profiles').select('id, full_name, phone, role, active').order('full_name');
+    let q = sb.from('profiles').select('id, full_name, phone, role, active, birth_date, referred_by, vip').order('full_name');
     if (role) q = q.eq('role', role);
     const [ps, mem, links] = await Promise.all([q.then(ok), sb.from('group_members').select('student_id, groups(name)').then(ok), sb.from('parent_links').select('parent_id, student_id').then(ok)]);
     const name = Object.fromEntries(ps.map((p) => [p.id, p.full_name]));
@@ -193,7 +213,12 @@ const api = {
     ok(await sb.from('profiles').update({ full_name: f.full_name, role: f.role, active: true, phone: digits, branch_id: br[0]?.id || null }).eq('id', id));
     if (f.group_id && f.role === 'student') ok(await sb.from('group_members').insert({ group_id: f.group_id, student_id: id }));
     if (f.child_id && f.role === 'parent') ok(await sb.from('parent_links').insert({ parent_id: id, student_id: f.child_id }));
+    if (f.birth_date || f.referred_by) ok(await sb.from('profiles').update({ birth_date: f.birth_date || null, referred_by: f.referred_by || null }).eq('id', id));
     return { id };
+  },
+  async updatePerson(id, f) {
+    ok(await sb.from('profiles').update({ full_name: f.full_name, birth_date: f.birth_date || null, referred_by: f.referred_by || null }).eq('id', id));
+    return true;
   },
   async setActive(id, active) { ok(await sb.from('profiles').update({ active }).eq('id', id)); return true; },
   async linkChild(parentId, childId) { ok(await sb.from('parent_links').upsert({ parent_id: parentId, student_id: childId })); return true; },
@@ -240,9 +265,11 @@ const api = {
   async deletePost(id) { ok(await sb.from('posts').delete().eq('id', id)); return true; },
   async eventJoins(pid) { const rows = ok(await sb.from('event_joins').select('student_id, attended, profiles(full_name)').eq('post_id', pid)); return rows.map((r) => ({ ...r, full_name: r.profiles?.full_name || '' })); },
   async markAttended(pid, sid, attended) { ok(await sb.from('event_joins').update({ attended }).eq('post_id', pid).eq('student_id', sid)); return true; },
-  async shopAdmin() { return ok(await sb.from('shop_items').select('*').order('created_at')); },
+  async shopAdmin() { return ok(await sb.from('shop_items').select('*').order('active', { ascending: false }).order('sort').order('price')); },
   async saveItem(it) {
-    const row = { name: it.name, category: it.category, price: Number(it.price), stock: it.stock === '' || it.stock == null ? null : Number(it.stock), active: it.active !== false };
+    const num0 = (v) => (v === '' || v == null ? null : Number(v));
+    const row = { name: it.name, category: it.category, price: Number(it.price), stock: num0(it.stock), active: it.active !== false,
+      cost_sums: num0(it.cost_sums), needs_approval: !!it.needs_approval, per_month: num0(it.per_month), note: it.note || null };
     if (it.id) ok(await sb.from('shop_items').update(row).eq('id', it.id)); else ok(await sb.from('shop_items').insert(row));
     return true;
   },

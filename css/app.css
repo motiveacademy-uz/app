@@ -299,3 +299,19 @@ textarea.inp { resize: vertical; }
 .toast.ok { background: #14532D; } .toast.err { background: var(--red); } .toast.info { background: var(--navy); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* rewards */
+.vip { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .04em; background: linear-gradient(#F5D76E, #D4AF37); color: #3B2500; padding: 2px 6px; border-radius: 6px; vertical-align: middle; }
+.fame-banner { display: flex; align-items: center; gap: 12px; background: linear-gradient(135deg, #0B1F4B, #1E3A8A); color: #fff; }
+.fame-banner > div { display: flex; flex-direction: column; } .fame-banner small { color: #DCE6FF; }
+.fame h2, .rules h2 { display: flex; align-items: center; gap: 8px; }
+.conv { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; background: #FFF7E0; border-radius: 12px; padding: 8px 12px; color: #5B3B00; }
+.shop-top { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.cat-Snacks { background: #FFF1E6; color: #C2410C; } .cat-Books { background: var(--blue-50); color: var(--blue); } .cat-Gadgets { background: #E0F2FE; color: #0369A1; }
+.cat-Discounts { background: var(--green-50); color: var(--green); } .cat-Experiences { background: #EDE9FE; color: #6D28D9; }
+.part { width: 42px; height: 42px; border: 0; border-radius: 10px; background: #F1F5F9; color: #94A3B8; display: inline-flex; align-items: center; justify-content: center; }
+.part.on { background: #FFF1C2; color: #B45309; }
+.chk3 { display: flex; gap: 4px; } .chk3 button { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: #F1F5F9; color: var(--muted); font-weight: 700; font-size: 13px; }
+.chk3 button.on.full { background: var(--green); color: #fff; } .chk3 button.on.partial { background: var(--orange); color: #fff; } .chk3 button.on.none { background: #CBD5E1; color: var(--text); }
+.st-row.hwc { flex-wrap: wrap; } .hint { font-size: 12px; color: var(--muted); }
+.budget-bar { height: 8px; border-radius: 999px; background: #E2E8F0; overflow: hidden; margin-top: 6px; } .budget-bar i { display: block; height: 100%; background: var(--gold); }

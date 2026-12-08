@@ -4,13 +4,15 @@ import { t, lang, setLang, LANGS } from './i18n.js';
 import { esc, icon, starSvg, coinSvg, num, money, fmtDate, fmtDateTime, fmtTime, monthName, WEEKDAYS, initials, toast, sheet, confirmBox, emptyState, todayISO } from './ui.js';
 
 const readOnly = (ctx) => ctx.me.role !== 'student';
+const CAT_ICON = { Snacks: 'cup', Books: 'book', Merch: 'bag', Gadgets: 'phone', Discounts: 'percent', Experiences: 'spark', Study: 'book', Rewards: 'spark' };
 const soon = () => toast(t('Coming soon — we are building this feature.'), 'info');
 const dayLabel = (k) => (k === 0 ? t('Today') : k === 1 ? t('Tomorrow') : WEEKDAYS()[((new Date().getDay() + 6 + k) % 7)]);
 
 // ---------------- HOME (student & parent) ----------------
 export const home = {
   async render(ctx) {
-    const h = await api.home(ctx.sid);
+    const [h, fame] = await Promise.all([api.home(ctx.sid), api.wallOfFame().catch(() => [])]);
+    const star = fame.find((f) => f.student_id === ctx.sid);
     const parent = ctx.me.role === 'parent';
     const kids = parent ? ctx.children : [];
     const childName = parent ? (kids.find((k) => k.id === ctx.sid)?.full_name || '') : ctx.me.full_name;
@@ -26,7 +28,7 @@ export const home = {
       <div class="home-top">
         <a class="me-pill" href="#/me">
           <span class="avatar">${esc(initials(ctx.me.full_name))}</span>
-          <span class="me-txt"><b>${esc(ctx.me.full_name)}</b><small>${esc(parent ? t('Parent') : (h.courses.map((c) => c.group).join(' · ') || t('Student')))}</small></span>
+          <span class="me-txt"><b>${esc(ctx.me.full_name)}${ctx.me.vip ? ' <i class="vip">VIP</i>' : ''}</b><small>${esc(parent ? t('Parent') : (h.courses.map((c) => c.group).join(' · ') || t('Student')))}</small></span>
           ${icon('chev', 18)}
         </a>
         <a class="round-btn" href="#/news" aria-label="${esc(t('News & events'))}">${icon('bell')}${h.events.length ? '<i class="dot"></i>' : ''}</a>
@@ -35,6 +37,7 @@ export const home = {
       <div class="duo">
         <a class="card pc" href="${parent ? '#/rank' : '#/shop'}">
           <div class="pc-row"><div>${starSvg(32)}<b>${num(h.points)}</b><small>${t('Points')}</small></div><div>${coinSvg(32)}<b>${num(h.coins)}</b><small>${t('Coins')}</small></div></div>
+          <small class="muted center">${t('{n} pts to the next coin', { n: h.next_coin ?? 100 })}</small>
           <span class="link">${parent ? t('See ranking →') : t('Spend in Shop →')}</span>
         </a>
         <a class="card rank-card" href="#/rank">
@@ -44,6 +47,7 @@ export const home = {
           <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
         </a>
       </div>
+      ${star ? `<a class="card fame-banner" href="#/rank">${starSvg(34)}<div><b>${t('Student of the Month')}</b><small>${esc(star.group_name || '')} · ${esc(cap(monthName(new Date())))}</small></div></a>` : ''}
       ${h.next ? `<div class="card next">
         <div class="next-top"><span class="kicker">${t('Next class')} · ${esc(dayLabel(h.next.dayOffset))} ${esc(h.next.start)}</span><span class="muted">${t('Room')} ${esc(h.next.room || '—')}</span></div>
         <b class="next-title">${esc(h.next.title)}</b>
@@ -104,16 +108,17 @@ export const homework = {
     const all = await api.homework(ctx.sid);
     const tab = ctx.state.tab || 'todo';
     const list = all.filter((h) => (tab === 'todo' ? !h.done : h.done));
+    const badge = (h) => h.status === 'full' ? `<span class="pill present">${t('Checked: done fully')} · +15</span>` : h.status === 'partial' ? `<span class="pill late">${t('Checked: partly done')}</span>` : `<span class="pill blue">${t('Waiting for the teacher')}</span>`;
     const ro = readOnly(ctx);
     return `<div class="page">
       ${seg([['todo', t('To do') + ` (${all.filter((h) => !h.done).length})`], ['done', t('Done') + ` (${all.filter((h) => h.done).length})`]], tab)}
       <div class="list">${list.length ? list.map((h) => {
         const late = h.due_at && new Date(h.due_at) < new Date() && !h.done;
         return `<div class="card hw">
-          <div class="hw-top"><span class="tag">${esc(h.course || h.group)}</span><span class="${h.done ? 'g' : late ? 'r' : 'o'} small b">${h.done ? t('Done') + ' · ' + fmtDate(h.done_at) : h.due_at ? (late ? t('Late') + ' · ' : t('Due') + ' ') + fmtDateTime(h.due_at) : ''}</span></div>
+          <div class="hw-top"><span class="tag">${esc(h.course || h.group)}</span><span class="${h.done ? 'g' : late ? 'r' : 'o'} small b">${h.done ? fmtDate(h.done_at) : h.due_at ? (late ? t('Late') + ' · ' : t('Due') + ' ') + fmtDateTime(h.due_at) : ''}</span></div>
           <b class="hw-title">${esc(h.title)}</b>
           ${h.description ? `<p class="muted">${esc(h.description)}</p>` : ''}
-          <div class="hw-foot"><small class="muted">${esc(h.teacher || '')}</small>${ro ? '' : `<button class="btn sm ${h.done ? 'ghost' : ''}" data-act="${h.done ? 'undo' : 'done'}" data-id="${h.id}">${h.done ? t('Undo') : t('Mark as done')}</button>`}</div>
+          <div class="hw-foot"><small class="muted">${esc(h.teacher || '')}</small>${h.done ? badge(h) : ''}${ro ? '' : !h.done ? `<button class="btn sm" data-act="done" data-id="${h.id}">${t("I've done it")}</button>` : h.status === 'submitted' ? `<button class="btn sm ghost" data-act="undo" data-id="${h.id}">${t('Undo')}</button>` : ''}</div>
         </div>`; }).join('') : emptyState(tab === 'todo' ? t('Nothing to do — great job!') : t('Nothing here yet'))}</div>
     </div>`;
   },
@@ -122,7 +127,7 @@ export const homework = {
       const s = e.target.closest('[data-seg]'); if (s) { ctx.state.tab = s.dataset.seg; return ctx.refresh(); }
       const b = e.target.closest('[data-act]'); if (!b) return;
       b.disabled = true;
-      try { await api.setHomeworkDone(b.dataset.id, b.dataset.act === 'done'); if (b.dataset.act === 'done') toast(t('Well done! Points added.')); ctx.refresh(); }
+      try { await api.setHomeworkDone(b.dataset.id, b.dataset.act === 'done'); if (b.dataset.act === 'done') toast(t('Sent! Your teacher checks it — fully done homework gives +15 points.')); ctx.refresh(); }
       catch (err) { toast(t(err.message), 'err'); b.disabled = false; }
     });
   },
@@ -187,7 +192,7 @@ export const rank = {
   title: 'Ranking',
   async render(ctx) {
     const scope = ctx.state.scope || 'group', period = ctx.state.period || 'month';
-    const [rows, rules] = await Promise.all([api.ranking(scope, period, ctx.sid), api.rules()]);
+    const [rows, rules, fame] = await Promise.all([api.ranking(scope, period, ctx.sid), api.rules(), api.wallOfFame().catch(() => [])]);
     const podium = rows.slice(0, 3);
     const order = [podium[1], podium[0], podium[2]].filter(Boolean);
     const meRow = rows.find((r) => r.is_me);
@@ -197,11 +202,12 @@ export const rank = {
       <div class="rank-hero">
         <div class="seg light">${[['week', t('Week')], ['month', t('Month')], ['all', t('All time')]].map(([k, l]) => `<button class="${k === period ? 'on' : ''}" data-act="period" data-v="${k}">${esc(l)}</button>`).join('')}</div>
         <div class="seg dark">${[['group', t('Group')], ['branch', t('Branch')], ['course', t('Course')]].map(([k, l]) => `<button class="${k === scope ? 'on' : ''}" data-act="scope" data-v="${k}">${esc(l)}</button>`).join('')}</div>
-        ${rows.length ? `<div class="podium">${order.map((r) => `<div class="pod p${r.place}"><span class="av">${esc(initials(r.full_name))}</span><b>${esc(r.is_me ? t('You') : r.full_name.split(' ')[0])}</b><div class="step"><b>${r.place}</b><small>${num(r.points)} ${t('pts')}</small></div></div>`).join('')}</div>` : `<p class="muted center">${t('No ranking yet')}</p>`}
+        ${rows.length ? `<div class="podium">${order.map((r) => `<div class="pod p${r.place}"><span class="av">${esc(initials(r.full_name))}</span><b>${esc(r.is_me ? t('You') : r.full_name.split(' ')[0])}${r.vip ? ' <i class="vip">VIP</i>' : ''}</b><div class="step"><b>${r.place}</b><small>${num(r.points)} ${t('pts')}</small></div></div>`).join('')}</div>` : `<p class="muted center">${t('No ranking yet')}</p>`}
       </div>
-      <div class="list">${rest.map((r) => `<div class="rank-row ${r.is_me ? 'me' : ''}"><b class="pl">${r.place}</b><span class="avatar sm">${esc(initials(r.full_name))}</span><span class="nm">${esc(r.is_me ? t('You') : r.full_name)}</span><span class="pts">${starSvg(16)}${num(r.points)}</span></div>`).join('')}</div>
-      <div class="card rules"><h2>${t('How to earn points & coins')}</h2>${rules.map((r) => `<div class="row-item"><span>${esc(t(r.label))}</span><span class="b"><span class="gold">+${r.points} ${t('pts')}</span> <span class="muted">+${r.coins} ${t('coins')}</span></span></div>`).join('')}
-      <p class="muted small">${t('Points decide your rank and never go down. Coins are spent in the Shop.')}</p></div>
+      <div class="list">${rest.map((r) => `<div class="rank-row ${r.is_me ? 'me' : ''}"><b class="pl">${r.place}</b><span class="avatar sm">${esc(initials(r.full_name))}</span><span class="nm">${esc(r.is_me ? t('You') : r.full_name)}${r.vip ? ' <i class="vip">VIP</i>' : ''}</span><span class="pts">${starSvg(16)}${num(r.points)}</span></div>`).join('')}</div>
+      ${fame.length ? `<div class="card fame"><h2>${starSvg(22)} ${t('Student of the Month')}</h2>${fame.map((f) => `<div class="row-item"><span>${esc(f.full_name)}<small>${esc(f.group_name || '')}</small></span><span class="pill late">${esc(cap(monthName(f.month)))}</span></div>`).join('')}</div>` : ''}
+      <div class="card rules"><h2>${t('How to earn points')}</h2><p class="conv">${coinSvg(20)} <b>${t('100 points = 1 coin')}</b></p>${rules.map((r) => `<div class="row-item"><span>${esc(t(r.label))}</span><span class="b gold">+${r.points} ${t('pts')}</span></div>`).join('')}
+      <p class="muted small">${t('Points are added automatically. They decide your rank and never go down. Every 100 points become 1 coin to spend in the Shop.')}</p></div>
     </div>`;
   },
   bind(root, ctx) { root.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b) return; ctx.state[b.dataset.act] = b.dataset.v; ctx.refresh(); }); },
@@ -216,18 +222,19 @@ export const shop = {
     const shown = cat === 'All' ? items : items.filter((i) => i.category === cat);
     const ro = readOnly(ctx);
     return `<div class="page">
-      <div class="shop-bal">${coinSvg(30)}<b>${num(bal.coins)}</b><small>${t('coins')}</small></div>
-      <div class="chips">${['All', 'Merch', 'Study', 'Rewards'].map((c) => `<button class="chip ${c === cat ? 'on' : ''}" data-act="cat" data-c="${c}">${t(c)}</button>`).join('')}</div>
+      <div class="shop-top"><div class="shop-bal">${coinSvg(30)}<b>${num(bal.coins)}</b><small>${t('coins')}</small></div><small class="muted">${t('100 points = 1 coin')} · ${t('{n} pts to the next coin', { n: bal.next_coin ?? 100 })}</small></div>
+      <div class="chips">${['All', 'Snacks', 'Books', 'Merch', 'Gadgets', 'Discounts', 'Experiences'].map((c) => `<button class="chip ${c === cat ? 'on' : ''}" data-act="cat" data-c="${c}">${t(c)}</button>`).join('')}</div>
       <div class="grid2">${shown.map((i) => {
         const can = bal.coins >= i.price && (i.stock === null || i.stock > 0);
         return `<div class="card item">
-          <div class="item-img cat-${esc(i.category)}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : icon(i.category === 'Merch' ? 'bag' : i.category === 'Study' ? 'book' : 'spark', 46, 1.5)}</div>
+          <div class="item-img cat-${esc(i.category)}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : icon(CAT_ICON[i.category] || 'spark', 46, 1.5)}</div>
           <b class="item-name">${esc(i.name)}</b>
           <span class="price">${coinSvg(18)}${num(i.price)}</span>
+          ${i.note ? `<small class="muted">${esc(t(i.note))}</small>` : ''}
           ${i.stock !== null && i.stock <= 5 ? `<small class="r">${i.stock > 0 ? t('Only {n} left', { n: i.stock }) : t('Out of stock')}</small>` : ''}
           ${ro ? '' : `<button class="btn sm ${can ? '' : 'off'}" data-act="buy" data-id="${i.id}" data-name="${esc(i.name)}" data-price="${i.price}" ${can ? '' : 'aria-disabled="true"'}>${can ? t('Buy') : i.stock === 0 ? t('Out of stock') : t('Need {n} more', { n: i.price - bal.coins })}</button>`}
         </div>`; }).join('') || emptyState(t('Nothing here yet'))}</div>
-      ${orders.length ? `<h2 class="h2">${t('My orders')}</h2><div class="list">${orders.map((o) => `<div class="card row-card"><div><b>${esc(o.name)}</b><small>${esc(fmtDate(o.created_at))} · ${t('Code')} <b>${esc(o.code)}</b></small></div><span class="pill ${o.status === 'handed' ? 'present' : o.status === 'cancelled' ? 'absent' : 'late'}">${t(o.status === 'new' ? 'Ready at reception' : o.status === 'handed' ? 'Received' : 'Cancelled')}</span></div>`).join('')}</div>` : ''}
+      ${orders.length ? `<h2 class="h2">${t('My orders')}</h2><div class="list">${orders.map((o) => `<div class="card row-card"><div><b>${esc(o.name)}</b><small>${esc(fmtDate(o.created_at))} · ${t('Code')} <b>${esc(o.code)}</b></small></div><span class="pill ${o.status === 'handed' ? 'present' : o.status === 'cancelled' ? 'absent' : o.status === 'pending' ? 'blue' : 'late'}">${t(o.status === 'new' ? 'Ready at reception' : o.status === 'handed' ? 'Received' : o.status === 'pending' ? 'Waiting for approval' : 'Cancelled')}</span></div>`).join('')}</div>` : ''}
     </div>`;
   },
   bind(root, ctx) {
@@ -236,7 +243,7 @@ export const shop = {
       const b = e.target.closest('[data-act=buy]'); if (!b) return;
       if (b.getAttribute('aria-disabled')) return toast(t('Not enough coins yet — keep learning!'), 'info');
       if (!(await confirmBox(t('Buy "{x}" for {n} coins?', { x: b.dataset.name, n: b.dataset.price }), t('Buy')))) return;
-      try { const o = await api.buy(b.dataset.id); toast(t('Done! Show code {c} at reception.', { c: o.code })); ctx.refresh(); }
+      try { const o = await api.buy(b.dataset.id); toast(o.status === 'pending' ? t('Request sent! The manager will approve it soon.') : t('Done! Show code {c} at reception.', { c: o.code })); ctx.refresh(); }
       catch (err) { toast(t(err.message), 'err'); }
     });
   },
@@ -285,7 +292,7 @@ export const me = {
       <div class="card profile"><span class="avatar lg">${esc(initials(ctx.me.full_name))}</span><div><b>${esc(ctx.me.full_name)}</b><small>+998 ${esc(String(ctx.me.phone || '').replace(/^998/, ''))} · ${t(cap(ctx.me.role))}</small></div></div>
       <div class="card"><label class="lbl" for="lang">${icon('globe', 18)} ${t('Language')}</label>
         <div class="seg" id="lang">${LANGS.map(([k, l]) => `<button class="${k === lang() ? 'on' : ''}" data-act="lang" data-l="${k}">${l}</button>`).join('')}</div></div>
-      ${led.length ? `<h2 class="h2">${t('Points history')}</h2><div class="card">${led.map((l) => `<div class="row-item"><span>${esc(t(l.reason.startsWith('Shop: ') ? 'Shop' : l.reason))}${l.reason.startsWith('Shop: ') ? ': ' + esc(l.reason.slice(6)) : ''}<small>${esc(fmtDate(l.created_at))}</small></span><span class="b">${l.points ? `<span class="gold">+${l.points}</span> ` : ''}<span class="${l.coins < 0 ? 'r' : 'muted'}">${l.coins > 0 ? '+' : ''}${l.coins} ${t('coins')}</span></span></div>`).join('')}</div>` : ''}
+      ${led.length ? `<h2 class="h2">${t('Points history')}</h2><div class="card">${led.map((l) => `<div class="row-item"><span>${esc(t(l.reason.startsWith('Shop: ') ? 'Shop' : l.reason))}${l.reason.startsWith('Shop: ') ? ': ' + esc(l.reason.slice(6)) : ''}<small>${esc(fmtDate(l.created_at))}</small></span><span class="b">${l.points ? `<span class="gold">+${l.points} ${t('pts')}</span> ` : ''}${l.coins ? `<span class="${l.coins < 0 ? 'r' : 'muted'}">${l.coins > 0 ? '+' : ''}${l.coins} ${t('coins')}</span>` : ''}</span></div>`).join('')}</div>` : ''}
       <div class="card about"><img src="assets/logo.png" alt="Motive Academy — Where Leaders Learn." class="about-logo"><small class="muted center">${t('Install: open the browser menu and choose “Add to Home screen”.')}</small></div>
       <button class="btn ghost full" data-act="logout">${icon('logout', 18)} ${t('Log out')}</button>
     </div>`;
@@ -294,7 +301,7 @@ export const me = {
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'lang') { setLang(b.dataset.l); ctx.rerenderAll(); }
-      if (b.dataset.act === 'logout') { await api.logout(); location.hash = ''; location.reload(); }
+      if (b.dataset.act === 'logout') { await api.logout(); location.replace(location.pathname + location.search); }
     });
   },
 };

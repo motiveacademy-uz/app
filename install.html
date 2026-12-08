@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Motive Academy — ilovani o'rnatish</title>
+<meta name="description" content="Install the Motive Academy student app on your phone.">
+<meta name="theme-color" content="#0B1F4B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Motive Academy">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --navy: #0B1F4B; --blue: #1E5EFF; --bg: #F4F6FB; --muted: #5B6475; --gold: #D4AF37; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: #0F172A; font: 16px/1.5 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 480px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
+  header { background: #fff; padding: calc(16px + env(safe-area-inset-top)) 22px 26px; display: flex; flex-direction: column; align-items: center; gap: 14px; border-radius: 0 0 28px 28px; }
+  .langs { align-self: flex-end; display: flex; gap: 4px; background: #EEF1F6; padding: 4px; border-radius: 999px; }
+  .langs button { border: 0; background: transparent; min-height: 36px; padding: 0 12px; border-radius: 999px; font: 700 13px Inter, sans-serif; color: var(--muted); cursor: pointer; }
+  .langs button.on { background: var(--navy); color: #fff; }
+  .logo { width: min(280px, 78%); margin-top: 6px; }
+  .app-row { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+  .app-row img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 4px 14px rgba(11,31,75,.15); }
+  .app-row b { font: 800 20px Manrope, Inter, sans-serif; display: block; }
+  .app-row small { color: var(--muted); }
+  main { padding: 22px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; border: 0; border-radius: 16px; background: var(--blue); color: #fff; font: 700 18px Inter, sans-serif; text-decoration: none; cursor: pointer; box-shadow: 0 8px 22px rgba(30,94,255,.3); }
+  .btn.ghost { background: #fff; color: var(--navy); box-shadow: inset 0 0 0 1.5px #CBD5E1; font-size: 16px; min-height: 50px; }
+  .card { background: #fff; border-radius: 20px; padding: 18px; box-shadow: 0 4px 16px rgba(15,23,42,.06); }
+  .card h2 { margin: 0 0 10px; font: 800 18px Manrope, Inter, sans-serif; }
+  ol { margin: 0; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 12px; }
+  ol li { counter-increment: s; display: flex; gap: 12px; align-items: flex-start; }
+  ol li::before { content: counter(s); flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+  .ic { display: inline-flex; vertical-align: -4px; width: 22px; height: 22px; align-items: center; justify-content: center; background: #EEF1F6; border-radius: 6px; margin: 0 2px; }
+  .ok { background: #DCFCE7; color: #14532D; border-radius: 16px; padding: 14px 16px; font-weight: 600; }
+  .note { color: var(--muted); font-size: 14px; text-align: center; }
+  [hidden] { display: none !important; }
+  footer { padding: 0 22px calc(22px + env(safe-area-inset-bottom)); text-align: center; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="langs" role="group" aria-label="Language">
+      <button data-l="uz">UZ</button><button data-l="ru">RU</button><button data-l="en">EN</button>
+    </div>
+    <img class="logo" src="assets/logo.png" alt="Motive Academy — Where Leaders Learn.">
+    <div class="app-row"><img src="assets/icons/icon-192.png" alt=""><div><b>Motive Academy</b><small data-t="sub"></small></div></div>
+  </header>
+
+  <main>
+    <div class="ok" id="done" hidden data-t="done"></div>
+
+    <!-- Android / Chrome / Edge: one-tap install -->
+    <button class="btn" id="install" hidden>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+      <span data-t="install"></span>
+    </button>
+
+    <!-- iPhone / iPad -->
+    <section class="card" id="ios" hidden>
+      <h2 data-t="iosTitle"></h2>
+      <ol>
+        <li><span data-t="ios1"></span></li>
+        <li><span data-t="ios2"></span></li>
+        <li><span data-t="ios3"></span></li>
+      </ol>
+    </section>
+
+    <!-- Telegram / Instagram in-app browsers can't install -->
+    <section class="card" id="inapp" hidden>
+      <h2 data-t="inappTitle"></h2>
+      <p style="margin:0" data-t="inappText"></p>
+    </section>
+
+    <!-- Android fallback when the one-tap button doesn't appear -->
+    <section class="card" id="android" hidden>
+      <h2 data-t="andTitle"></h2>
+      <ol>
+        <li><span data-t="and1"></span></li>
+        <li><span data-t="and2"></span></li>
+        <li><span data-t="and3"></span></li>
+      </ol>
+    </section>
+
+    <a class="btn ghost" href="./" data-t="open"></a>
+    <p class="note" data-t="free"></p>
+  </main>
+  <footer>Motive Academy · Samarqand, Shukhrat ko'chasi 27</footer>
+</div>
+<script>
+{
+  const T = {
+    uz: { sub: "O'quvchilar ilovasi", install: "Ilovani o'rnatish", done: "Tayyor! Motive Academy ilovasi telefoningiz ekranida. Uni o'sha yerdan oching.",
+      iosTitle: "iPhone'ga o'rnatish", ios1: "Pastdagi <span class='ic'>⬆︎</span> «Ulashish» tugmasini bosing.", ios2: "Ro'yxatdan «Bosh ekranga qo'shish» (Add to Home Screen) ni tanlang.", ios3: "«Qo'shish» (Add) ni bosing — ilova belgisi ekranda paydo bo'ladi.",
+      inappTitle: "Brauzerda oching", inappText: "Telegram yoki Instagram ichida o'rnatib bo'lmaydi. Yuqoridagi ⋮ yoki ⋯ menyusini bosing va «Brauzerda ochish» (Open in Chrome / Safari) ni tanlang.",
+      andTitle: "Android'ga o'rnatish", and1: "Ushbu sahifani Google Chrome'da oching.", and2: "Yuqori o'ng burchakdagi <span class='ic'>⋮</span> menyuni bosing.", and3: "«Ilovani o'rnatish» yoki «Bosh ekranga qo'shish» ni tanlang.",
+      open: "Ilovani brauzerda ochish", free: "Bepul · Play Market shart emas · Telefonda joy deyarli egallamaydi" },
+    ru: { sub: "Приложение для учеников", install: "Установить приложение", done: "Готово! Приложение Motive Academy на экране вашего телефона. Открывайте его оттуда.",
+      iosTitle: "Установка на iPhone", ios1: "Нажмите кнопку «Поделиться» <span class='ic'>⬆︎</span> внизу экрана.", ios2: "Выберите «На экран „Домой“» (Add to Home Screen).", ios3: "Нажмите «Добавить» — значок приложения появится на экране.",
+      inappTitle: "Откройте в браузере", inappText: "Внутри Telegram или Instagram установить нельзя. Нажмите меню ⋮ или ⋯ вверху и выберите «Открыть в браузере» (Chrome / Safari).",
+      andTitle: "Установка на Android", and1: "Откройте эту страницу в Google Chrome.", and2: "Нажмите меню <span class='ic'>⋮</span> в правом верхнем углу.", and3: "Выберите «Установить приложение» или «Добавить на главный экран».",
+      open: "Открыть приложение в браузере", free: "Бесплатно · без Play Market · почти не занимает места" },
+    en: { sub: "Student app", install: "Install the app", done: "Done! The Motive Academy app is on your home screen. Open it from there.",
+      iosTitle: "Install on iPhone", ios1: "Tap the Share button <span class='ic'>⬆︎</span> at the bottom of the screen.", ios2: "Choose “Add to Home Screen”.", ios3: "Tap “Add” — the app icon appears on your home screen.",
+      inappTitle: "Open in your browser", inappText: "Apps can't be installed inside Telegram or Instagram. Tap the ⋮ or ⋯ menu at the top and choose “Open in Chrome / Safari”.",
+      andTitle: "Install on Android", and1: "Open this page in Google Chrome.", and2: "Tap the <span class='ic'>⋮</span> menu at the top right.", and3: "Choose “Install app” or “Add to Home screen”.",
+      open: "Open the app in the browser", free: "Free · no Play Market needed · takes almost no space" },
+  };
+  const $ = (id) => document.getElementById(id);
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inapp = /Telegram|Instagram|FBAN|FBAV|Line\//i.test(ua) || (ios && !/Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua));
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let lang; try { lang = localStorage.getItem('motive-lang'); } catch (e) {}
+  lang = lang || ((navigator.language || '').startsWith('ru') ? 'ru' : (navigator.language || '').startsWith('en') ? 'en' : 'uz');
+  function apply() {
+    const d = T[lang];
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-t]').forEach((el) => { el.innerHTML = d[el.dataset.t]; });
+    document.querySelectorAll('[data-l]').forEach((b) => b.classList.toggle('on', b.dataset.l === lang));
+  }
+  document.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { lang = b.dataset.l; try { localStorage.setItem('motive-lang', lang); } catch (e) {} apply(); }));
+  apply();
+
+  if (standalone) { location.replace('./'); }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  let deferred = null;
+  if (inapp) $('inapp').hidden = false;
+  else if (ios) $('ios').hidden = false;
+  else {
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; $('install').hidden = false; $('android').hidden = true; });
+    setTimeout(() => { if (!deferred) $('android').hidden = false; }, 2500);
+  }
+  $('install').addEventListener('click', async () => {
+    if (!deferred) return;
+    deferred.prompt();
+    const r = await deferred.userChoice;
+    if (r.outcome === 'accepted') { $('install').hidden = true; $('done').hidden = false; }
+    deferred = null;
+  });
+  window.addEventListener('appinstalled', () => { $('install').hidden = true; $('android').hidden = true; $('done').hidden = false; });
+}
+</script>
+</body>
+</html>

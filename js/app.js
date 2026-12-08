@@ -111,6 +111,7 @@ function loginScreen(errorMsg = '') {
       <input id="pw" name="password" type="password" class="inp" autocomplete="current-password" required>
       ${errorMsg ? `<p class="form-err" role="alert">${esc(t(errorMsg))}</p>` : ''}
       <button class="btn full big">${esc(t('Log in'))}</button>
+      ${matchMedia('(display-mode: standalone)').matches || navigator.standalone ? '' : `<a class="btn ghost full" href="install.html">${esc(t('Install the app on your phone'))}</a>`}
       <p class="muted small center">${esc(t('Forgot your password? Ask the admin'))} <a href="${esc(CENTER.telegram)}" target="_blank" rel="noopener">Telegram</a></p>
       ${demo.length ? `<div class="demo-box"><b>${esc(t('Try the demo'))}</b><small>${esc(t('Password for all demo accounts: demo123'))}</small>
         <div class="demo-grid">${demo.map((d) => `<button type="button" class="btn ghost sm" data-demo="${d.phone}">${esc(t(d.role.charAt(0).toUpperCase() + d.role.slice(1)))}<small>${esc(d.name)}</small></button>`).join('')}</div></div>` : ''}
@@ -132,6 +133,9 @@ async function afterLogin() {
     const saved = store.get('motive-child');
     childId = children.find((c) => c.id === saved)?.id || children[0]?.id || null;
   }
+  // daily rewards (birthdays, perfect week / month) — the server also runs them every night
+  const today = new Date().toDateString();
+  if (store.get('motive-rewards-run') !== today) { store.set('motive-rewards-run', today); api.runRewards?.().catch?.(() => {}); }
   if (!location.hash || location.hash === '#/' || !resolve(parseHash().path)) location.replace('#/' + HOME[me.role]);
   render();
 }
