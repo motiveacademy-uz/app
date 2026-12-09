@@ -1,7 +1,8 @@
 // Student & parent screens
 import { api } from './api.js';
 import { t, lang, setLang, LANGS } from './i18n.js';
-import { esc, icon, starSvg, coinSvg, num, money, fmtDate, fmtDateTime, fmtTime, monthName, WEEKDAYS, initials, toast, sheet, confirmBox, emptyState, todayISO } from './ui.js';
+import { esc, icon, starSvg, coinSvg, num, money, fmtDate, fmtDateTime, fmtTime, monthName, WEEKDAYS, initials, avatar, toast, sheet, confirmBox, emptyState, todayISO } from './ui.js';
+import { photoBlock, bindPhoto } from './screens-learn.js';
 
 const readOnly = (ctx) => ctx.me.role !== 'student';
 const CAT_ICON = { Snacks: 'cup', Books: 'book', Merch: 'bag', Gadgets: 'phone', Discounts: 'percent', Experiences: 'spark', Study: 'book', Rewards: 'spark' };
@@ -17,17 +18,17 @@ export const home = {
     const kids = parent ? ctx.children : [];
     const childName = parent ? (kids.find((k) => k.id === ctx.sid)?.full_name || '') : ctx.me.full_name;
     const tools = [
-      ['Homework', 'book', '#/homework', '#334155', h.hwDue ? t('{n} to do', { n: h.hwDue }) : t('All done')],
-      ['Results', 'chart', '#/results', '#0F766E', t('Scores and progress')],
-      ['Payments', 'wallet', '#/payments', '#B91C1C', h.payDue ? t('Due {d}', { d: fmtDate(h.payDue.due_on) }) : t('All paid')],
-      ['Mock exams', 'clip', null, '#6D28D9', t('Soon')], ['Word builder', 'cards', null, '#1E5EFF', t('Soon')],
-      ['Translator', 'translate', null, '#0B1F4B', t('Soon')], ['Library', 'library', null, '#C2410C', t('Soon')], ['AI tutor', 'spark', null, '#15803D', t('Soon')],
-    ].filter((x) => !parent || x[2]);
+      ['Homework', 'book', '#/homework', '#334155', h.hwDue ? t('{n} to do', { n: h.hwDue }) : t('All done'), 1],
+      ['Results', 'chart', '#/results', '#0F766E', t('Scores and progress'), 1],
+      ['Payments', 'wallet', '#/payments', '#B91C1C', h.payDue ? t('Due {d}', { d: fmtDate(h.payDue.due_on) }) : t('All paid'), 1],
+      ['Mock exams', 'clip', '#/exams', '#6D28D9', t('Practice tests')], ['Word builder', 'cards', '#/words', '#1E5EFF', t('Learn new words')],
+      ['Translator', 'translate', '#/translate', '#0B1F4B', 'EN · RU · UZ'], ['Library', 'library', '#/library', '#C2410C', t('Books and audio'), 1], ['AI tutor', 'spark', '#/tutor', '#15803D', t('Ask anything')],
+    ].filter((x) => !parent || x[5]);
     return `
     <div class="page home">
       <div class="home-top">
         <a class="me-pill" href="#/me">
-          <span class="avatar">${esc(initials(ctx.me.full_name))}</span>
+          ${avatar(ctx.me.full_name, ctx.me.avatar_url)}
           <span class="me-txt"><b>${esc(ctx.me.full_name)}${ctx.me.vip ? ' <i class="vip">VIP</i>' : ''}</b><small>${esc(parent ? t('Parent') : (h.courses.map((c) => c.group).join(' · ') || t('Student')))}</small></span>
           ${icon('chev', 18)}
         </a>
@@ -59,7 +60,8 @@ export const home = {
       <div class="hscroll">${h.events.map((e, i) => `<a class="ev-card c${i % 3}" href="#/news"><b>${esc(e.title)}</b>${icon(i % 3 === 0 ? 'mic' : i % 3 === 1 ? 'clip' : 'film', 58, 1.5)}<span>${esc(fmtDate(e.event_at, { weekday: 'short', day: 'numeric', month: 'short' }))}</span></a>`).join('')}</div>` : ''}
       ${h.courses.length ? `<div class="sec-head"><h2>${parent ? t('Courses') : t('My courses')}</h2><a href="#/schedule">${t('Schedule ›')}</a></div>
       <div class="list">${h.courses.map((c) => `<div class="card course"><span class="tag-sq" style="background:${esc(c.color)}">${esc(c.course.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.course)}</b><small>${esc(c.group)}</small></div></div>`).join('')}</div>` : ''}
-      <div class="tools">${tools.map(([label, ic, href, bg, sub]) => `<${href ? `a href="${href}"` : 'button data-act="soon"'} class="tool" style="background:${bg}"><span class="tool-top"><b>${t(label)}</b>${icon(ic, 20)}</span><small>${esc(sub)}</small></${href ? 'a' : 'button'}>`).join('')}</div>
+      <a class="card row-card progress-link" href="#/student/${ctx.sid}">${starSvg(26)}<div><b>${parent ? t('Progress of {x}', { x: childName.split(' ')[0] }) : t('My progress')}</b><small>${t('Points by month, badges and achievements')}</small></div>${icon('chev')}</a>
+      <div class="tools">${tools.map(([label, ic, href, bg, sub]) => `<a href="${href}" class="tool" style="background:${bg}"><span class="tool-top"><b>${t(label)}</b>${icon(ic, 20)}</span><small>${esc(sub)}</small></a>`).join('')}</div>
     </div>`;
   },
   bind(root, ctx) {
@@ -289,7 +291,9 @@ export const me = {
     const isStudentView = ctx.me.role === 'student' || ctx.me.role === 'parent';
     const led = isStudentView && ctx.sid ? await api.ledger(ctx.sid) : [];
     return `<div class="page">
-      <div class="card profile"><span class="avatar lg">${esc(initials(ctx.me.full_name))}</span><div><b>${esc(ctx.me.full_name)}</b><small>+998 ${esc(String(ctx.me.phone || '').replace(/^998/, ''))} · ${t(cap(ctx.me.role))}</small></div></div>
+      <div class="card profile">${avatar(ctx.me.full_name, ctx.me.avatar_url, 'lg')}<div><b>${esc(ctx.me.full_name)}</b><small>+998 ${esc(String(ctx.me.phone || '').replace(/^998/, ''))} · ${t(cap(ctx.me.role))}</small></div></div>
+      ${ctx.me.role !== 'parent' ? photoBlock(ctx) : ''}
+      ${ctx.me.role === 'student' ? `<a class="card row-card progress-link" href="#/student/${ctx.me.id}">${starSvg(24)}<div><b>${t('My progress')}</b><small>${t('Points by month, badges and achievements')}</small></div>${icon('chev')}</a>` : ''}
       <div class="card"><label class="lbl" for="lang">${icon('globe', 18)} ${t('Language')}</label>
         <div class="seg" id="lang">${LANGS.map(([k, l]) => `<button class="${k === lang() ? 'on' : ''}" data-act="lang" data-l="${k}">${l}</button>`).join('')}</div></div>
       ${led.length ? `<h2 class="h2">${t('Points history')}</h2><div class="card">${led.map((l) => `<div class="row-item"><span>${esc(t(l.reason.startsWith('Shop: ') ? 'Shop' : l.reason))}${l.reason.startsWith('Shop: ') ? ': ' + esc(l.reason.slice(6)) : ''}<small>${esc(fmtDate(l.created_at))}</small></span><span class="b">${l.points ? `<span class="gold">+${l.points} ${t('pts')}</span> ` : ''}${l.coins ? `<span class="${l.coins < 0 ? 'r' : 'muted'}">${l.coins > 0 ? '+' : ''}${l.coins} ${t('coins')}</span>` : ''}</span></div>`).join('')}</div>` : ''}
@@ -298,6 +302,7 @@ export const me = {
     </div>`;
   },
   bind(root, ctx) {
+    bindPhoto(root, ctx);
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'lang') { setLang(b.dataset.l); ctx.rerenderAll(); }

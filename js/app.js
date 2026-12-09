@@ -6,22 +6,27 @@ import { esc, icon, toast, loading } from './ui.js';
 import { CENTER } from './config.js';
 import * as S from './screens-student.js';
 import * as A from './screens-staff.js';
+import * as L from './screens-learn.js';
 
+const LEARN = { exams: L.exams, words: L.words, translate: L.translate, library: L.library, tutor: L.tutor, student: L.student, rank: L.rank };
 const ROUTES = {
-  student: { home: S.home, schedule: S.schedule, homework: S.homework, results: S.results, payments: S.payments, rank: S.rank, shop: S.shop, news: S.news, me: S.me },
-  parent: { home: S.home, schedule: S.schedule, homework: S.homework, results: S.results, payments: S.payments, rank: S.rank, shop: S.shop, news: S.news, me: S.me },
-  teacher: { 't/home': A.tHome, 't/g': A.tGroup, news: S.news, me: S.me },
-  admin: { 'a/home': A.aHome, 'a/posts': A.aPosts, 'a/people': A.aPeople, 'a/groups': A.aGroups, 'a/pay': A.aPay, 'a/shop': A.aShop, 't/home': A.tHome, 't/g': A.tGroup, news: S.news, me: S.me },
+  student: { home: S.home, schedule: S.schedule, homework: S.homework, results: S.results, payments: S.payments, shop: S.shop, news: S.news, me: S.me, ...LEARN },
+  parent: { home: S.home, schedule: S.schedule, homework: S.homework, results: S.results, payments: S.payments, rank: L.rank, shop: S.shop, news: S.news, me: S.me, student: L.student, library: L.library },
+  teacher: { 't/home': A.tHome, 't/g': A.tGroup, news: S.news, me: S.me, learn: L.learn, ...LEARN },
+  admin: { 'a/home': A.aHome, 'a/posts': A.aPosts, 'a/people': A.aPeople, 'a/groups': A.aGroups, 'a/pay': A.aPay, 'a/shop': A.aShop, 't/home': A.tHome, 't/g': A.tGroup, news: S.news, me: S.me, learn: L.learn, ...LEARN },
 };
 const NAV = {
   student: [['home', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['rank', 'Ranking', 'trophy'], ['shop', 'Shop', 'bag'], ['news', 'News', 'news']],
   parent: [['home', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['results', 'Results', 'chart'], ['payments', 'Payments', 'wallet'], ['news', 'News', 'news']],
-  teacher: [['t/home', 'Groups', 'users'], ['news', 'News', 'news'], ['me', 'Profile', 'user']],
+  teacher: [['t/home', 'Groups', 'users'], ['learn', 'Learning', 'book'], ['rank', 'Ranking', 'trophy'], ['news', 'News', 'news'], ['me', 'Profile', 'user']],
   admin: [['a/home', 'Dashboard', 'grid'], ['a/posts', 'Posts', 'news'], ['a/people', 'People', 'users'], ['a/pay', 'Payments', 'money'], ['a/shop', 'Shop', 'bag']],
 };
-const HOME = { student: 'home', parent: 'home', teacher: 't/home', admin: 'a/home' };
+const HOME = { student: 'home', parent: 'home', teacher: 't/home', admin: 'a/home', manager: 'learn', kassir: 'learn' };
+// CRM staff roles (manager, cashier) get the learning tools and rankings in the app
+ROUTES.manager = ROUTES.kassir = { learn: L.learn, news: S.news, me: S.me, ...LEARN };
+NAV.manager = NAV.kassir = [['learn', 'Learning', 'book'], ['rank', 'Ranking', 'trophy'], ['news', 'News', 'news'], ['me', 'Profile', 'user']];
 // pages reached from somewhere else get a back button
-const EXTRA_NAV = { admin: { 'a/groups': 'a/people', 't/home': 'a/home' } };
+const EXTRA_NAV = { admin: { 'a/groups': 'a/people', 't/home': 'a/home', learn: 'a/home' } };
 
 const app = document.getElementById('app');
 let me = null, children = [], childId = null;

@@ -1,4 +1,6 @@
 import { store } from './store.js';
+import { SEED_EXAMS, SEED_VOCAB, SEED_LIBRARY } from './learn-seed.js';
+import { parseExam, grade } from './learn.js';
 // DEMO data source: realistic sample data kept in this browser only.
 // It mirrors the Supabase rules (points, coins, shop, rankings) so the app behaves the same.
 const KEY = 'motive-demo-v2';
@@ -15,7 +17,7 @@ const RULES = {
   perfect_month: [150, 0, 'Perfect month (all lessons and all homework)'], monthly_test: [70, 0, 'Monthly test 70% or higher'],
   monthly_test_top: [100, 0, 'Best monthly test score in the group (70%+)'], early_payment: [50, 0, 'Pay between the 1st and 5th of the month'],
   referral: [200, 0, 'Bring a friend who enrolls and pays'], birthday: [100, 0, 'Birthday bonus'], level_passed: [250, 0, 'Level passed'],
-  event_attended: [20, 0, 'Take part in an event'],
+  event_attended: [20, 0, 'Take part in an event'], daily_practice: [5, 0, 'Daily practice (words or a mock exam)'],
 };
 const PPC = 100, BUDGET = 4000000;
 const SHOP = [
@@ -180,7 +182,7 @@ const api = {
     { role: 'teacher', name: 'Dilnoza Rashidova', phone: '901000001' }, { role: 'admin', name: 'Abdulaziz Mardonov', phone: '901000000' },
   ],
   resetDemo() { store.remove(KEY); seed(); },
-  async me() { const m = me(); return m ? wait({ id: m.id, full_name: m.full_name, role: m.role, phone: m.phone, vip: !!m.vip }) : null; },
+  async me() { const m = me(); return m ? wait({ id: m.id, full_name: m.full_name, role: m.role, phone: m.phone, vip: !!m.vip, avatar_url: m.avatar_url || null }) : null; },
   async login(phone, password) {
     const digits = String(phone).replace(/\D/g, '').replace(/^998/, '');
     const p = db.people.find((x) => x.phone === digits);
@@ -250,15 +252,20 @@ const api = {
   async rules() { return wait(Object.values(RULES).map(([points, coins, label]) => ({ points, coins, label }))); },
   async runRewards() { return true; },
   async wallOfFame() { const m = iso(monthStart()); return wait(db.awards.filter((a) => a.month === m).map((a) => ({ ...a, full_name: person(a.student_id)?.full_name, group_name: group(a.group_id)?.name }))); },
-  async ranking(scope, period, sid) {
-    sid = sid || me()?.id; guard(sid);
+  async ranking(scope, period, sid, grp) {
+    const m = me(); const staff = ['teacher', 'admin'].includes(m?.role);
+    sid = sid || (staff ? null : m?.id); if (!staff) guard(sid);
+    if (grp && !staff && !groupsOf(sid).some((g) => g.id === grp)) grp = null;
     const since = period === 'week' ? addDays(new Date(), -7) : period === 'month' ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(0);
     let pool;
-    if (scope === 'group') { const gs = groupsOf(sid).map((g) => g.id); pool = db.members.filter((m) => gs.includes(m[0])).map((m) => m[1]); }
-    else if (scope === 'course') { const cs = groupsOf(sid).map((g) => g.course_id); pool = db.members.filter((m) => cs.includes(group(m[0]).course_id)).map((m) => m[1]); }
-    else pool = db.people.filter((p) => p.role === 'student' && p.branch_id === person(sid).branch_id).map((p) => p.id);
+    const students = db.people.filter((p) => p.role === 'student' && p.active).map((p) => p.id);
+    if (scope === 'all' || (!sid && !grp)) pool = students;
+    else if (scope === 'group') { const gs = grp ? [grp] : groupsOf(sid).map((g) => g.id); pool = db.members.filter((x) => gs.includes(x[0])).map((x) => x[1]); }
+    else if (scope === 'course') { const cs = grp ? [group(grp).course_id] : groupsOf(sid).map((g) => g.course_id); pool = db.members.filter((x) => cs.includes(group(x[0]).course_id)).map((x) => x[1]); }
+    else pool = db.people.filter((p) => p.role === 'student' && p.active && p.branch_id === (person(sid)?.branch_id || 'b1')).map((p) => p.id);
     pool = [...new Set(pool)];
-    const rows = pool.map((id) => ({ student_id: id, full_name: person(id).full_name, points: db.ledger.filter((l) => l.student_id === id && new Date(l.created_at) >= since).reduce((a, l) => a + l.points, 0), is_me: id === sid, vip: !!person(id).vip }))
+    const rows = pool.map((id) => ({ student_id: id, full_name: person(id).full_name, avatar_url: person(id).avatar_url || null, group_name: groupsOf(id).map((g) => g.name).sort().join(', '),
+      points: db.ledger.filter((l) => l.student_id === id && new Date(l.created_at) >= since && (period === 'all' || !String(l.ref).startsWith('import:'))).reduce((a, l) => a + l.points, 0), is_me: id === sid, vip: !!person(id).vip }))
       .sort((a, b) => b.points - a.points || a.full_name.localeCompare(b.full_name));
     rows.forEach((r, i) => { r.place = i > 0 && rows[i - 1].points === r.points ? rows[i - 1].place : i + 1; });
     return wait(rows);
@@ -410,4 +417,134 @@ const api = {
   },
   async bonus(sid, points, coins, reason) { need('admin'); db.ledger.push({ student_id: sid, points: Number(points) || 0, coins: Number(coins) || 0, reason: reason || 'Bonus', ref: 'bonus:' + uid(), converts: true, created_at: new Date().toISOString() }); save(); return wait(true); },
 };
+// ---------------- learning tools (demo) ----------------
+function learnSeed() {
+  if (db.exams) return;
+  db.exams = SEED_EXAMS.map((e, i) => { const p = parseExam(e.text); return { id: 'e' + (i + 1), title: e.title, subject: e.subject, level: e.level, description: e.description, duration_min: e.duration_min, content: p.content, key: p.key, published: true, show_answers: true, group_id: null, created_at: new Date().toISOString() }; });
+  db.attempts = [];
+  db.vocab = SEED_VOCAB.map((v, i) => ({ id: 'v' + (i + 1), title: v.title, subject: v.subject, level: v.level, owner_id: null, published: true, group_id: null,
+    words: v.words.map(([w, a, b, ex]) => (v.subject === 'Russian' ? { w, uz: a, en: b, ex } : { w, uz: a, ru: b, ex })) }));
+  db.vprog = [];
+  db.library = SEED_LIBRARY.map((l, i) => ({ id: 'l' + (i + 1), ...l, created_at: new Date().toISOString(), published: true }));
+  save();
+}
+const dayKey = () => iso(new Date());
+function practice(sid, what) {
+  if (person(sid)?.role !== 'student' || db.ledger.some((l) => l.student_id === sid && l.ref === 'practice:' + dayKey())) return false;
+  award(sid, 'daily_practice', 'practice:' + dayKey(), what === 'exam' ? 'Daily practice: mock exam' : 'Daily practice: words'); save(); return true;
+}
+Object.assign(api, {
+  async studentCard(id) {
+    learnSeed();
+    const p = person(id); const m = me();
+    if (!p || p.role !== 'student' || !m) throw new Error('Not allowed');
+    const full = canSee(id) || m.role === 'teacher';
+    const L = db.ledger.filter((l) => l.student_id === id);
+    const m0 = monthStart();
+    const all = db.people.filter((x) => x.role === 'student' && x.active).map((x) => db.ledger.filter((l) => l.student_id === x.id).reduce((a, l) => a + l.points, 0));
+    const pall = L.reduce((a, l) => a + l.points, 0);
+    const months = [5, 4, 3, 2, 1, 0].map((k) => { const d = new Date(m0.getFullYear(), m0.getMonth() - k, 1); const e = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      return { m: iso(d), pts: L.filter((l) => !String(l.ref).startsWith('import:') && l.points > 0 && new Date(l.created_at) >= d && new Date(l.created_at) < e).reduce((a, l) => a + l.points, 0) }; });
+    const badges = {}; const bump = (k) => (badges[k] = (badges[k] || 0) + 1);
+    L.forEach((l) => { const k = String(l.ref).split(':')[0]; if (['perfect_week', 'perfect_month', 'level', 'referral', 'practice', 'early_payment'].includes(k)) bump(k); });
+    db.awards.filter((a) => a.student_id === id).forEach(() => bump('star_month'));
+    const card = { id, full_name: p.full_name, avatar_url: p.avatar_url || null, vip: !!p.vip, active: p.active, full, is_me: id === m.id,
+      groups: groupsOf(id).map((g) => ({ id: g.id, name: g.name, course: course(g.course_id)?.name, color: course(g.course_id)?.color, teacher: person(g.teacher_id)?.full_name })),
+      points_all: pall, points_month: L.filter((l) => new Date(l.created_at) >= m0 && !String(l.ref).startsWith('import:')).reduce((a, l) => a + l.points, 0),
+      place: all.filter((x) => x > pall).length + 1, total: all.length, months, badges,
+      recent: L.filter((l) => l.points > 0 && !String(l.ref).startsWith('import:')).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 8).map((l) => ({ reason: l.reason, points: l.points, at: l.created_at })),
+      words: db.vprog.filter((v) => v.student_id === id).reduce((a, v) => a + v.learned, 0), exams_done: db.attempts.filter((a) => a.student_id === id).length };
+    if (full) {
+      const since = iso(addDays(new Date(), -90)); const att = db.attendance.filter((a) => a.student_id === id && a.lesson_date >= since);
+      const hw = db.homework.filter((h) => groupsOf(id).some((g) => g.id === h.group_id));
+      Object.assign(card, { coins: bal(id).coins,
+        attendance: { present: att.filter((a) => a.status === 'present').length, late: att.filter((a) => a.status === 'late').length, absent: att.filter((a) => a.status === 'absent').length, total: att.length },
+        homework: { given: hw.length, full: hw.filter((h) => db.hwDone.some((d) => d.homework_id === h.id && d.student_id === id && d.status === 'full')).length,
+          partial: hw.filter((h) => db.hwDone.some((d) => d.homework_id === h.id && d.student_id === id && d.status === 'partial')).length,
+          submitted: hw.filter((h) => db.hwDone.some((d) => d.homework_id === h.id && d.student_id === id && d.status === 'submitted')).length },
+        tests: db.results.filter((r) => r.student_id === id).sort((a, b) => b.taken_on.localeCompare(a.taken_on)).slice(0, 10).map((r) => ({ title: r.title, score: r.score, max: r.max_score, taken_on: r.taken_on, kind: r.kind })) });
+    }
+    return wait(card);
+  },
+  async uploadAvatar(blob, who) {
+    const url = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+    person(who || me().id).avatar_url = url; save(); return wait(url);
+  },
+  async removeAvatar(who) { person(who || me().id).avatar_url = null; save(); return wait(true); },
+  async practiceDone(kind) { return wait(practice(me()?.id, kind)); },
+
+  async exams() {
+    learnSeed(); const m = me();
+    return wait(db.exams.filter((e) => e.published || m.role !== 'student').map((e) => {
+      const mine = db.attempts.filter((a) => a.exam_id === e.id && a.student_id === m.id);
+      const best = mine.reduce((b, a) => (!b || a.score / a.max_score > b.score / b.max_score ? a : b), null);
+      return { ...e, content: undefined, key: undefined, questions: e.content.sections.reduce((n, s) => n + s.questions.length, 0), tries: mine.length, best };
+    }));
+  },
+  async exam(id) { learnSeed(); const e = db.exams.find((x) => x.id === id); if (!e) throw new Error('Exam not available'); return wait({ ...e, key: undefined }); },
+  async submitExam(id, answers, started) {
+    const m = need('student'); const e = db.exams.find((x) => x.id === id);
+    const g = grade(e.content, e.key, answers);
+    const a = { id: uid(), exam_id: id, student_id: m.id, answers, score: g.score, max_score: g.max, started_at: started, finished_at: new Date().toISOString() };
+    db.attempts.push(a);
+    db.results.push({ id: uid(), student_id: m.id, group_id: null, title: 'Mock: ' + e.title, score: g.score, max_score: g.max, taken_on: dayKey(), kind: 'mock' });
+    practice(m.id, 'exam'); save();
+    return wait({ attempt: a.id, score: g.score, max: g.max, percent: Math.round((100 * g.score) / (g.max || 1)), results: g.results, key: e.show_answers ? e.key : null });
+  },
+  async examReview(attemptId) {
+    const a = db.attempts.find((x) => x.id === attemptId); if (!a) throw new Error('Not allowed'); guard(a.student_id);
+    const e = db.exams.find((x) => x.id === a.exam_id);
+    return wait({ exam: { ...e, key: undefined }, answers: a.answers, score: a.score, max: a.max_score, finished_at: a.finished_at, key: e.show_answers ? e.key : null });
+  },
+  async myAttempts(sid) { learnSeed(); sid = sid || me().id; return wait(db.attempts.filter((a) => a.student_id === sid).map((a) => ({ ...a, title: db.exams.find((e) => e.id === a.exam_id)?.title, subject: db.exams.find((e) => e.id === a.exam_id)?.subject })).sort((a, b) => b.finished_at.localeCompare(a.finished_at))); },
+  async examKey(id) { need('teacher', 'admin'); return wait(db.exams.find((e) => e.id === id)?.key || {}); },
+  async saveExam(ex, key) {
+    const m = need('teacher', 'admin'); learnSeed();
+    let e = ex.id && db.exams.find((x) => x.id === ex.id);
+    if (!e) { e = { id: uid(), created_by: m.id, created_at: new Date().toISOString() }; db.exams.push(e); }
+    Object.assign(e, { title: ex.title, subject: ex.subject, level: ex.level, description: ex.description, duration_min: Number(ex.duration_min) || 30, content: ex.content, key, group_id: ex.group_id || null, published: ex.published !== false, show_answers: ex.show_answers !== false });
+    save(); return wait(e.id);
+  },
+  async deleteExam(id) { need('teacher', 'admin'); db.exams = db.exams.filter((e) => e.id !== id); db.attempts = db.attempts.filter((a) => a.exam_id !== id); save(); return wait(true); },
+  async examResults(id) { need('teacher', 'admin'); return wait(db.attempts.filter((a) => a.exam_id === id).map((a) => ({ ...a, full_name: person(a.student_id)?.full_name })).sort((a, b) => b.finished_at.localeCompare(a.finished_at))); },
+
+  async vocabSets() {
+    learnSeed(); const m = me();
+    return wait(db.vocab.filter((v) => v.owner_id === m.id || (!v.owner_id && (v.published || m.role !== 'student'))).map((v) => { const p = db.vprog.find((x) => x.set_id === v.id && x.student_id === m.id); return { ...v, mine: v.owner_id === m.id, count: v.words.length, learned: p?.learned || 0, progress: p?.data || {} }; })
+      .sort((a, b) => (b.mine - a.mine) || a.title.localeCompare(b.title)));
+  },
+  async vocabSet(id) { learnSeed(); const m = me(); const v = db.vocab.find((x) => x.id === id); if (!v) throw new Error('Not found'); return wait({ ...v, mine: v.owner_id === m.id, progress: db.vprog.find((x) => x.set_id === id && x.student_id === m.id)?.data || {} }); },
+  async saveProgress(setId, data, learned) {
+    const m = me(); if (m.role !== 'student') return wait(false);
+    let p = db.vprog.find((x) => x.set_id === setId && x.student_id === m.id);
+    if (!p) { p = { student_id: m.id, set_id: setId }; db.vprog.push(p); }
+    p.data = data; p.learned = learned; save(); return wait(true);
+  },
+  async addMyWord(word) {
+    learnSeed(); const m = me();
+    let v = db.vocab.find((x) => x.owner_id === m.id && x.title === 'My words');
+    if (!v) { v = { id: uid(), title: 'My words', subject: 'English', owner_id: m.id, words: [], published: true }; db.vocab.push(v); }
+    v.words = [word, ...v.words.filter((w) => w.w.toLowerCase() !== word.w.toLowerCase())].slice(0, 500); save(); return wait(v.id);
+  },
+  async saveVocabSet(v) {
+    const m = me(); learnSeed();
+    let x = v.id && db.vocab.find((y) => y.id === v.id);
+    if (!x) { if (!v.personal) need('teacher', 'admin'); x = { id: uid(), owner_id: v.personal ? m.id : null }; db.vocab.push(x); }
+    Object.assign(x, { title: v.title, subject: v.subject || 'English', level: v.level || null, words: v.words || [], group_id: v.group_id || null, published: v.published !== false });
+    save(); return wait(true);
+  },
+  async deleteVocabSet(id) { db.vocab = db.vocab.filter((v) => v.id !== id); db.vprog = db.vprog.filter((p) => p.set_id !== id); save(); return wait(true); },
+
+  async library() { learnSeed(); return wait([...db.library].sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+  async libraryUrl(item) { return item.url || item.data_url || '#'; },
+  async addLibraryItem(f, file) {
+    need('teacher', 'admin'); learnSeed();
+    let data_url = null;
+    if (file) { if (file.size > 3 * 1024 * 1024) throw new Error('Demo mode keeps files up to 3 MB in this browser. The live app takes files up to 50 MB.'); data_url = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); }); }
+    db.library.push({ id: uid(), title: f.title, author: f.author, kind: f.kind, subject: f.subject, level: f.level, lang: f.lang, description: f.description, url: file ? null : f.url, data_url, file_path: file ? file.name : null, size: file?.size || null, published: true, created_at: new Date().toISOString() });
+    save(); return wait(true);
+  },
+  async deleteLibraryItem(item) { need('teacher', 'admin'); db.library = db.library.filter((x) => x.id !== item.id); save(); return wait(true); },
+  async ai() { const e = new Error('not_configured'); e.code = 'not_configured'; throw e; },
+});
 export default api;

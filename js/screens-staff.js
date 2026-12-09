@@ -45,7 +45,7 @@ export const tGroup = {
         <div class="row3"><span><b class="g">${cnt('present')}</b> ${t('present')}</span><span><b class="o">${cnt('late')}</b> ${t('late')}</span><span><b class="r">${cnt('absent')}</b> ${t('absent')}</span></div>
         <p class="hint">${t('P = on time (+20 points), L = late (0), A = absent. Tap ★ for active participation (+5).')}</p>
         <button class="btn ghost sm" data-act="all">${t('Mark everyone present')}</button>
-        <div class="list">${g.students.map((s) => { const x = m[s.id] || {}; return `<div class="card st-row"><span class="avatar sm">${esc(initials(s.full_name))}</span><b>${esc(s.full_name)}</b>
+        <div class="list">${g.students.map((s) => { const x = m[s.id] || {}; return `<div class="card st-row"><span class="avatar sm">${esc(initials(s.full_name))}</span><a class="st-name" href="#/student/${s.id}"><b>${esc(s.full_name)}</b></a>
           <div class="pla" role="radiogroup" aria-label="${esc(s.full_name)}">${[['present', 'P'], ['late', 'L'], ['absent', 'A']].map(([k, l]) => `<button role="radio" aria-checked="${x.status === k}" aria-label="${t(cap(k))}" class="${x.status === k ? 'on ' + k : ''}" data-act="mark" data-s="${s.id}" data-v="${k}">${l}</button>`).join('')}</div>
           <button class="part ${x.participated ? 'on' : ''}" data-act="part" data-s="${s.id}" aria-pressed="${!!x.participated}" aria-label="${t('Active participation')}">${icon('star', 20)}</button></div>`; }).join('') || emptyState(t('No students in this group'))}</div>
         <button class="btn full sticky" data-act="saveatt">${t('Save attendance')}</button>`;
@@ -139,6 +139,9 @@ export const aHome = {
         <a class="card row-card" href="#/a/posts?new=1"><div><b>${t('Post news or an event')}</b><small>${t('Students and parents see it in the app')}</small></div>${icon('plus')}</a>
         <a class="card row-card" href="#/a/people?new=1"><div><b>${t('Add a student, parent or teacher')}</b><small>${t('Creates their login')}</small></div>${icon('plus')}</a>
         <a class="card row-card" href="#/t/home"><div><b>${t('Mark attendance')}</b><small>${t('For any group')}</small></div>${icon('chev')}</a>
+        <a class="card row-card" href="#/rank"><div><b>${t('Rankings of all students')}</b><small>${t('Center, group or course · tap a student to see progress')}</small></div>${icon('chev')}</a>
+        <a class="card row-card" href="#/learn"><div><b>${t('Learning tools')}</b><small>${t('Mock exams, word sets, library, AI tutor')}</small></div>${icon('chev')}</a>
+        <a class="card row-card" href="https://motiveacademy-uz.github.io/crm/" target="_blank" rel="noopener"><div><b>${t('Open the CRM')}</b><small>${t('Same login as the app')}</small></div>${icon('external')}</a>
         <a class="card row-card" href="#/me"><div><b>${t('My profile')}</b><small>${t('Language')} · ${t('Log out')}</small></div>${icon('chev')}</a>
       </div>
     </div>`;
@@ -203,7 +206,7 @@ export const aPeople = {
       ${seg([['student', t('Students')], ['parent', t('Parents')], ['teacher', t('Teachers')], ['admin', t('Admins')]], role)}
       <div class="row2"><input class="inp" type="search" placeholder="${esc(t('Search name or phone'))}" value="${esc(ctx.state.q || '')}" data-act="q" aria-label="${esc(t('Search'))}"><button class="btn" data-act="new">${icon('plus', 18)} ${t('Add')}</button></div>
       <div class="list">${list.map((p) => `<div class="card person ${p.active ? '' : 'inactive'}"><span class="avatar sm">${esc(initials(p.full_name))}</span>
-        <div><b>${esc(p.full_name)}</b><small>+998 ${esc(p.phone || '')}${p.groups.length ? ' · ' + esc(p.groups.join(', ')) : ''}${p.children.length ? ' · ' + esc(p.children.join(', ')) : ''}${p.active ? '' : ' · ' + t('Not active')}</small></div>
+        <div>${role === 'student' ? `<a href="#/student/${p.id}"><b>${esc(p.full_name)}</b></a>` : `<b>${esc(p.full_name)}</b>`}<small>+998 ${esc(p.phone || '')}${p.groups.length ? ' · ' + esc(p.groups.join(', ')) : ''}${p.children.length ? ' · ' + esc(p.children.join(', ')) : ''}${p.active ? '' : ' · ' + t('Not active')}</small></div>
         <div class="acts">${role === 'student' ? `<button class="icon-btn" data-act="edit" data-id="${p.id}" aria-label="${t('Edit')}">${icon('edit', 18)}</button><button class="icon-btn" data-act="bonus" data-id="${p.id}" data-n="${esc(p.full_name)}" aria-label="${t('Give bonus')}">${coinSvg(20)}</button>` : ''}${role === 'parent' ? `<button class="icon-btn" data-act="link" data-id="${p.id}" aria-label="${t('Link a child')}">${icon('users', 18)}</button>` : ''}
         <button class="icon-btn" data-act="active" data-id="${p.id}" data-v="${p.active ? 0 : 1}" aria-label="${p.active ? t('Deactivate') : t('Activate')}">${icon(p.active ? 'x' : 'check', 18)}</button></div></div>`).join('') || emptyState(t('Nobody here yet'))}</div>
     </div>`;

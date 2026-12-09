@@ -99,11 +99,45 @@ Change any number in Supabase → **Table Editor → points_rules** (points) or 
 
 ---
 
+## 6. Update 3 — learning tools, full rankings, progress pages, photos
+**a) Database (2 minutes).** Supabase → SQL Editor → New query → paste all of `supabase/03_learning.sql` → **Run**.
+The last table shows `exams 5 · word_sets 4 · library_items 4` and your number of active students. Running it twice is safe.
+
+**b) AI tutor (optional, 5 minutes).** Mock exams, the word builder, the library and the translator work without this step
+(the translator then uses a free online translator). The AI tutor, essay checking and "write questions with AI" need it.
+1. Get a key: **Google AI Studio** (aistudio.google.com → *Get API key*, has a free tier) — or a Claude key from console.anthropic.com (paid).
+2. Supabase → **Edge Functions** → *Deploy a new function* → **Via Editor** → name it exactly `ai` → delete the sample code →
+   paste all of `supabase/functions/ai/index.ts` → **Deploy**.
+3. Supabase → **Edge Functions → Secrets** → *Add new secret*: name `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`), value = your key → Save.
+The key stays on Supabase's server; it is never in the app. Each student can send 40 AI messages a day, staff 200
+(change `ai_daily_limit` / `ai_staff_limit` in the `app_settings` table).
+
+**What's new**
+- **Ranking:** every student is listed (not only the top 20), with search, a "My place" button and a new **Center** tab.
+  Imported CRM points count only in *All time*, so *Week* and *Month* are fair. Teachers and admins have a Ranking page too, with a group picker.
+- **Progress page:** tap any student (ranking, groups, People) → photo, groups, place in the center, points by month, badges and latest achievements.
+  Attendance, homework, test scores and coins are shown only to the student, their parents, teachers and admins.
+- **Profile photos:** *My profile → Profile photo* (students and teachers). Admins can change a student's photo from the progress page.
+- **Mock exams:** 5 starter tests (English A1–A2, B1–B2, IELTS Reading, Russian A1, Maths 5–6). Timer, auto-send when time is up,
+  graded on the server (students never see the answers before finishing), results saved to *Results*. Teachers create tests by typing or
+  pasting them (format help is in the editor) or with *Write questions with AI*, and see everyone's scores.
+- **Word builder:** 4 starter sets (120 words with Uzbek and Russian), flashcards, quiz and spelling with spaced repetition,
+  plus each student's own *My words*. Teachers make sets for their groups (or with AI).
+- **Translator:** English · Русский · O'zbekcha, listen, copy, save to *My words*.
+- **Library:** teachers upload PDFs, audio, video (up to 50 MB each) or add links; students open them in the app.
+- **AI tutor:** chat in the student's language, speaking practice, and IELTS Writing checks with estimated bands.
+- **+5 points** once a day for finishing a word session or a mock exam (rule `daily_practice`; set its points to 0 to switch it off).
+
 ## Files
 | File | What it is |
 |---|---|
 | `js/config.js` | **The only file you edit**: Supabase keys, Telegram link |
 | `supabase/schema.sql` | The database: tables, security rules, points, shop, rankings |
+| `supabase/02_rewards.sql` | The reward system from the guide (run after schema.sql) |
+| `supabase/03_learning.sql` | Learning tools, full rankings, progress pages, photos (run after 02) |
+| `supabase/functions/ai/index.ts` | The AI tutor (Supabase Edge Function `ai`) |
+| `js/screens-learn.js` | Mock exams, word builder, translator, library, AI tutor, progress pages, ranking |
+| `js/learn-seed.js` | The starter tests, word sets and library links |
 | `js/i18n.js` | All texts in English, Russian and Uzbek |
 | `js/screens-student.js` | Student and parent screens |
 | `js/screens-staff.js` | Teacher and admin screens |
@@ -112,6 +146,5 @@ Change any number in Supabase → **Table Editor → points_rules** (points) or 
 | `assets/` | Logo and app icons |
 
 ## Coming next
-Mock exams, word builder, translator, library and the AI tutor are shown as "Soon" on the home screen.
 Online payment (Click / Payme) and push notifications need contracts/keys from those services first.
 A Google Play version can be made from this same app once it is in use.

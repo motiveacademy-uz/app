@@ -17,7 +17,10 @@ const uid = () => profile?.id;
 async function loadProfile() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { profile = null; return null; }
-  profile = ok(await sb.from('profiles').select('id, full_name, role, phone, active, branch_id, vip').eq('id', session.user.id).maybeSingle());
+  const cols = 'id, full_name, role, phone, active, branch_id, vip';
+  const r = await sb.from('profiles').select(cols + ', avatar_url').eq('id', session.user.id).maybeSingle();
+  // before 03_learning.sql is run there is no avatar_url column yet
+  profile = r.error && /avatar_url/.test(r.error.message) ? ok(await sb.from('profiles').select(cols).eq('id', session.user.id).maybeSingle()) : ok(r);
   return profile;
 }
 
@@ -34,7 +37,7 @@ const api = {
     const p = profile || await loadProfile();
     if (!p) return null;
     if (!p.active) { await sb.auth.signOut(); profile = null; throw new Error('Your account is not active yet. Please contact the admin.'); }
-    return { id: p.id, full_name: p.full_name, role: p.role, phone: p.phone, vip: !!p.vip };
+    return { id: p.id, full_name: p.full_name, role: p.role, phone: p.phone, vip: !!p.vip, avatar_url: p.avatar_url || null };
   },
   async login(phone, password) {
     const { error } = await sb.auth.signInWithPassword({ email: emailOf(phone), password });
@@ -105,7 +108,7 @@ const api = {
   async balance(sid) { const r = ok(await sb.rpc('balance', { s: sid })); return r?.[0] || { points: 0, coins: 0, next_coin: 100 }; },
   async ledger(sid) { return ok(await sb.from('points_ledger').select('points, coins, reason, created_at').eq('student_id', sid).order('created_at', { ascending: false }).limit(30)); },
   async rules() { return ok(await sb.from('points_rules').select('label, points, coins, sort').gt('points', 0).order('sort')); },
-  async ranking(scope, period, sid) { return ok(await sb.rpc('ranking', { scope, period, who: sid || uid() })) || []; },
+  async ranking(scope, period, sid, grp) { return ok(await sb.rpc('ranking', { scope, period, who: sid || (profile?.role === 'student' ? uid() : null), grp: grp || null })) || []; },
   async shop() { return ok(await sb.from('shop_items').select('*').eq('active', true).order('sort').order('price')); },
   async runRewards() { try { await sb.rpc('run_reward_jobs'); } catch { /* not installed yet */ } },
   async wallOfFame() { try { return ok(await sb.rpc('wall_of_fame')); } catch { return []; } },
@@ -133,6 +136,122 @@ const api = {
   async children() {
     const rows = ok(await sb.from('parent_links').select('student:profiles!parent_links_student_id_fkey(id, full_name)').eq('parent_id', uid()));
     return rows.map((r) => r.student).filter(Boolean);
+  },
+
+  // ---------- profiles: photos and progress ----------
+  async studentCard(id) { const c = ok(await sb.rpc('student_card', { s: id })); if (!c) throw new Error('Not allowed'); return c; },
+  async uploadAvatar(blob, who) {
+    const target = who || uid();
+    const path = `${target}/${Date.now()}.jpg`;
+    ok(await sb.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+    const url = sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+    ok(await sb.rpc('set_avatar', { url, who: target }));
+    // tidy up older photos of this person
+    try { const old = ok(await sb.storage.from('avatars').list(target)); const del = old.map((f) => `${target}/${f.name}`).filter((x) => x !== path); if (del.length) await sb.storage.from('avatars').remove(del); } catch { /* not important */ }
+    if (target === uid() && profile) profile.avatar_url = url;
+    return url;
+  },
+  async removeAvatar(who) { ok(await sb.rpc('set_avatar', { url: null, who: who || uid() })); if (!who && profile) profile.avatar_url = null; return true; },
+  async practiceDone(kind) { try { return ok(await sb.rpc('practice_done', { what: kind })); } catch { return false; } },
+
+  // ---------- mock exams ----------
+  async exams() {
+    const [ex, att] = await Promise.all([
+      sb.from('exams').select('id, title, subject, level, description, duration_min, content, group_id, published, created_at').order('subject').order('title').then(ok),
+      profile?.role === 'student' ? sb.from('exam_attempts').select('id, exam_id, score, max_score, finished_at').eq('student_id', uid()).not('finished_at', 'is', null).then(ok) : Promise.resolve([]),
+    ]);
+    return ex.map((e) => {
+      const mine = att.filter((a) => a.exam_id === e.id);
+      const best = mine.reduce((b, a) => (!b || a.score / a.max_score > b.score / b.max_score ? a : b), null);
+      return { ...e, questions: (e.content?.sections || []).reduce((n, s) => n + s.questions.length, 0), content: undefined, tries: mine.length, best };
+    });
+  },
+  async exam(id) { return ok(await sb.from('exams').select('*').eq('id', id).single()); },
+  async submitExam(id, answers, started) { return ok(await sb.rpc('submit_exam', { e: id, ans: answers, started })); },
+  async examReview(attemptId) { const r = ok(await sb.rpc('exam_review', { att: attemptId })); if (!r) throw new Error('Not allowed'); return r; },
+  async myAttempts(sid) {
+    const rows = ok(await sb.from('exam_attempts').select('id, exam_id, score, max_score, finished_at, exams(title, subject)').eq('student_id', sid || uid()).not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(50));
+    return rows.map((r) => ({ ...r, title: r.exams?.title || '', subject: r.exams?.subject || '' }));
+  },
+  async examKey(id) { const r = ok(await sb.from('exam_keys').select('answers').eq('exam_id', id).maybeSingle()); return r?.answers || {}; },
+  async saveExam(ex, key) { return ok(await sb.rpc('save_exam', { ex, k: key })); },
+  async deleteExam(id) { ok(await sb.from('exams').delete().eq('id', id)); return true; },
+  async examResults(id) {
+    const rows = ok(await sb.from('exam_attempts').select('id, score, max_score, finished_at, student:profiles(id, full_name)').eq('exam_id', id).not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(300));
+    return rows.map((r) => ({ ...r, student_id: r.student?.id, full_name: r.student?.full_name || '' }));
+  },
+
+  // ---------- word builder ----------
+  async vocabSets() {
+    const [sets, prog] = await Promise.all([
+      sb.from('vocab_sets').select('id, title, subject, level, words, owner_id, group_id, published, created_at').order('owner_id', { nullsFirst: false }).order('title').then(ok),
+      profile?.role === 'student' ? sb.from('vocab_progress').select('set_id, learned, data').eq('student_id', uid()).then(ok) : Promise.resolve([]),
+    ]);
+    return sets.map((v) => { const p = prog.find((x) => x.set_id === v.id); return { ...v, mine: v.owner_id === uid(), count: (v.words || []).length, learned: p?.learned || 0, progress: p?.data || {} }; });
+  },
+  async vocabSet(id) {
+    const [v, p] = await Promise.all([sb.from('vocab_sets').select('*').eq('id', id).single().then(ok),
+      profile?.role === 'student' ? sb.from('vocab_progress').select('data, learned').eq('student_id', uid()).eq('set_id', id).maybeSingle().then(ok) : Promise.resolve(null)]);
+    return { ...v, mine: v.owner_id === uid(), progress: p?.data || {} };
+  },
+  async saveProgress(setId, data, learned) {
+    if (profile?.role !== 'student') return false;
+    ok(await sb.from('vocab_progress').upsert({ student_id: uid(), set_id: setId, data, learned, updated_at: new Date().toISOString() }, { onConflict: 'student_id,set_id' }));
+    return true;
+  },
+  async addMyWord(word) {
+    let set = ok(await sb.from('vocab_sets').select('id, words').eq('owner_id', uid()).eq('title', 'My words').maybeSingle());
+    if (!set) set = ok(await sb.from('vocab_sets').insert({ title: 'My words', subject: 'English', owner_id: uid(), words: [] }).select('id, words').single());
+    const words = (set.words || []).filter((w) => w.w.toLowerCase() !== word.w.toLowerCase());
+    words.unshift(word);
+    ok(await sb.from('vocab_sets').update({ words: words.slice(0, 500) }).eq('id', set.id));
+    return set.id;
+  },
+  async saveVocabSet(v) {
+    const row = { title: v.title, subject: v.subject || 'English', level: v.level || null, words: v.words || [], group_id: v.group_id || null, published: v.published !== false };
+    if (v.id) ok(await sb.from('vocab_sets').update(row).eq('id', v.id));
+    else ok(await sb.from('vocab_sets').insert({ ...row, owner_id: v.personal ? uid() : null, created_by: uid() }));
+    return true;
+  },
+  async deleteVocabSet(id) { ok(await sb.from('vocab_sets').delete().eq('id', id)); return true; },
+
+  // ---------- library ----------
+  async library() { return ok(await sb.from('library_items').select('*').order('created_at', { ascending: false }).limit(500)); },
+  async libraryUrl(item) {
+    if (item.url) return item.url;
+    const r = ok(await sb.storage.from('library').createSignedUrl(item.file_path, 3600));
+    return r.signedUrl;
+  },
+  async addLibraryItem(f, file) {
+    let file_path = null, size = null;
+    if (file) {
+      if (file.size > 50 * 1024 * 1024) throw new Error('The file is too big (max 50 MB). Upload it to Google Drive or Telegram and add the link instead.');
+      const safe = file.name.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-80);
+      file_path = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID().slice(0, 8)}-${safe}`;
+      ok(await sb.storage.from('library').upload(file_path, file, { contentType: file.type || 'application/octet-stream' }));
+      size = file.size;
+    }
+    ok(await sb.from('library_items').insert({ title: f.title, author: f.author || null, kind: f.kind, subject: f.subject || null, level: f.level || null, lang: f.lang || null,
+      description: f.description || null, url: file ? null : f.url, file_path, size, group_id: f.group_id || null, created_by: uid() }));
+    return true;
+  },
+  async deleteLibraryItem(item) {
+    if (item.file_path) await sb.storage.from('library').remove([item.file_path]);
+    ok(await sb.from('library_items').delete().eq('id', item.id));
+    return true;
+  },
+
+  // ---------- AI tutor & translator ----------
+  async ai(mode, payload) {
+    const { data, error } = await sb.functions.invoke('ai', { body: { mode, ...payload } });
+    if (error) {
+      let body = null;
+      try { body = await error.context.json(); } catch { /* no body */ }
+      const status = error.context?.status;
+      const code = body?.error || (status === 404 || /Failed to send|fetch/i.test(error.message) ? 'not_deployed' : status === 401 ? 'inactive' : 'ai_failed');
+      const e = new Error(code); e.code = code; e.detail = body?.message; e.limit = body?.limit; throw e;
+    }
+    return data;
   },
 
   // ---------- teacher ----------
