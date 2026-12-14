@@ -254,6 +254,28 @@ const api = {
     return data;
   },
 
+  // same as ai(), but the answer arrives piece by piece; onText gets the text so far
+  async aiStream(mode, payload, onText) {
+    const { data: { session } } = await sb.auth.getSession();
+    let res;
+    try {
+      res = await fetch(`${SUPABASE_URL}/functions/v1/ai`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token || SUPABASE_ANON_KEY}` },
+        body: JSON.stringify({ mode, stream: true, ...payload }),
+      });
+    } catch { const e = new Error('not_deployed'); e.code = 'not_deployed'; throw e; }
+    if (!res.ok || !(res.headers.get('content-type') || '').startsWith('text/plain')) {
+      const body = await res.json().catch(() => null);
+      const code = body?.error || (res.status === 404 ? 'not_deployed' : 'ai_failed');
+      const e = new Error(code); e.code = code; e.detail = body?.message || `HTTP ${res.status}`; e.limit = body?.limit; throw e;
+    }
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let text = '';
+    for (;;) { const { done, value } = await reader.read(); if (done) break; text += dec.decode(value, { stream: true }); onText?.(text); }
+    if (!text.trim()) { const e = new Error('ai_failed'); e.code = 'ai_failed'; e.detail = 'empty answer'; throw e; }
+    const left = Number(res.headers.get('X-AI-Left'));
+    return { reply: text.trim(), left: Number.isFinite(left) ? left : undefined };
+  },
   // ---------- teacher ----------
   async myGroups() {
     let q = sb.from('groups').select('id, name, room, courses(name, color), schedule(weekday, start_time, end_time), group_members(student:profiles(id, full_name))').eq('active', true);

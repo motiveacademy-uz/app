@@ -728,12 +728,12 @@ export const tutor = {
         <label class="lbl" for="we">${t('Your answer')}</label><textarea id="we" name="essay" class="inp" rows="10" required>${esc(s.essay || '')}</textarea>
         <small class="muted" data-wc></small>
         <button class="btn full">${icon('spark', 18)} ${t('Check my writing')}</button></form>
-        ${s.feedback ? `<div class="card bubble ai">${rich(s.feedback)}</div>` : ''}`
+        ${s.feedback ? `<div class="card bubble ai" data-fb>${rich(s.feedback)}</div>` : ''}`
       : `<div class="chat" data-chat>
         ${s.msgs.length ? s.msgs.map((m) => `<div class="bubble ${m.role === 'user' ? 'me' : 'ai'}">${m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : rich(m.content)}</div>`).join('')
           : `<div class="card tutor-hi">${icon('spark', 28)}<b>${t('Hi! I am Motive AI, your tutor.')}</b><small class="muted">${t('Ask me about English, IELTS, Russian or Maths. I explain step by step and in your language.')}</small>
             <div class="starters">${TUTOR_STARTERS.map(([q, l]) => `<button class="chip" data-start="${esc(q)}">${esc(t(l))}</button>`).join('')}</div></div>`}
-        ${s.busy ? `<div class="bubble ai typing">${loading()}</div>` : ''}
+        ${s.busy ? `<div class="bubble ai typing" data-live>${loading()}</div>` : ''}
         ${s.err ? `<div class="card error"><small>${esc(s.err)}</small></div>` : ''}
       </div>
       <form class="chat-bar" data-send><textarea class="inp" name="q" rows="1" placeholder="${esc(t('Write a message…'))}" ${s.busy ? 'disabled' : ''}></textarea><button class="btn round" aria-label="${esc(t('Send'))}" ${s.busy ? 'disabled' : ''}>${icon('send', 20)}</button></form>
@@ -747,8 +747,12 @@ export const tutor = {
     const send = async (q) => {
       if (!q.trim() || s.busy) return;
       s.msgs.push({ role: 'user', content: q.trim() }); s.busy = true; s.err = ''; save(); ctx.refresh(true);
-      try { const r = await api.ai('chat', { messages: s.msgs.slice(-12), lang: lang() }); s.msgs.push({ role: 'assistant', content: r.reply }); s.left = r.left; }
-      catch (e) { s.err = aiError(e); s.msgs.pop(); }
+      try {
+        const payload = { messages: s.msgs.slice(-12), lang: lang() };
+        const live = (txt) => { const el = document.querySelector('[data-live]'); if (el) { el.classList.remove('typing'); el.innerHTML = rich(txt); const v = document.getElementById('view'); v?.scrollTo?.(0, v.scrollHeight); } };
+        const r = api.aiStream ? await api.aiStream('chat', payload, live) : await api.ai('chat', payload);
+        s.msgs.push({ role: 'assistant', content: r.reply }); s.left = r.left;
+      } catch (e) { s.err = aiError(e); s.msgs.pop(); }
       s.busy = false; save(); ctx.refresh(true);
     };
     root.addEventListener('click', (e) => {
@@ -774,7 +778,13 @@ export const tutor = {
         e.preventDefault(); s.essay = wr.essay.value; s.wprompt = wr.prompt.value;
         if ((s.essay.match(/\S+/g) || []).length < 40) return toast(t('Please write at least 40 words.'), 'err');
         const btn = wr.querySelector('.btn.full'); btn.disabled = true; btn.textContent = t('Checking… (about 20 seconds)');
-        try { const r = await api.ai('writing', { text: s.essay, prompt: s.wprompt, task: s.task || 2, lang: lang() }); s.feedback = r.reply; s.left = r.left; ctx.refresh(true); }
+        try {
+          const payload = { text: s.essay, prompt: s.wprompt, task: s.task || 2, lang: lang() };
+          let box = root.querySelector('[data-fb]');
+          const live = (txt) => { if (!box) { box = document.createElement('div'); box.className = 'card bubble ai'; box.dataset.fb = '1'; wr.after(box); } box.innerHTML = rich(txt); };
+          const r = api.aiStream ? await api.aiStream('writing', payload, live) : await api.ai('writing', payload);
+          s.feedback = r.reply; s.left = r.left; ctx.refresh(true);
+        }
         catch (err) { toast(aiError(err), 'err'); btn.disabled = false; btn.innerHTML = `${icon('spark', 18)} ${t('Check my writing')}`; }
       });
     }
