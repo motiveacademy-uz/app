@@ -169,3 +169,14 @@ A Google Play version can be made from this same app once it is in use.
 - All 51 items have new pictures on a transparent background (`assets/shop/*.webp`). Merch pictures are real black blanks (hoodie, T-shirt, cap, backpack, bottle, notebook, pen, lanyard, tote) and a white mug, with the Motive Academy logo printed on them.
 - Names, short lines and descriptions are in `js/shop-images.js` (English, Russian, Uzbek). To use your own photo for an item, set its picture link in the admin Shop screen — it wins over the built-in one.
 - The old `assets/shop/*.jpg` files are no longer used and can be deleted from GitHub.
+
+## 9. Update 8 — word library, swipe cards, skills progress
+- **Word builder** now has a built-in library:
+  - **English · Oxford 3000** (levels A1, A2, B1; B2 being added) — every word with Uzbek and Russian meaning, IPA, part of speech, an example sentence from the Oxford dictionary and a photo.
+  - **Русский** — the same core words for students who learn Russian (meanings in Uzbek / English).
+  - **Phrases** — 194 everyday phrases in 14 sections (greetings, classroom, shopping, café, travel, phone, health…), in English and Russian.
+  - Words are grouped by topic (Food, Family, Travel…). Photos come from Wikipedia/Wikimedia Commons and are saved on the phone after the first look.
+- **Swipe cards**: right = "I know", left = "learn later". Words you swipe left come back first next time ("Learn later" button). Also Quiz, Spelling and **Say it** (pronunciation check with the microphone). Right answers play a sound (can be turned off in the session).
+- **Progress tab** (in the bottom menu for students and parents): 7 skills — listening, reading, writing, speaking, vocabulary, grammar, pronunciation — with a chart, levels and trends, plus all exam results and mock exams. Teachers add skill scores from a student's Progress page.
+- **Run `supabase/06_skills.sql` once** (SQL Editor → paste → Run). Until then the app still works: skill scores from practice stay on the phone, and teachers can't save skill scores yet.
+- Word lists live in `data/*.json` (built from the Oxford 5000 list on GitHub, translations written for Motive Academy).
