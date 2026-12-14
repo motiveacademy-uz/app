@@ -13,6 +13,11 @@ export function t(s, vars) {
 
 // [english, russian, uzbek]
 const ROWS = [
+  ['Get cool items, support Motive Academy and be part of our community!', 'Получайте классные вещи, поддерживайте Motive Academy и будьте частью нашего сообщества!', "Zo'r narsalar oling, Motive Academy'ni qo'llab-quvvatlang va jamoamiz a'zosi bo'ling!"],
+  ['Earn more coins', 'Заработайте больше монет', "Ko'proq tanga to'plang"],
+  ['Complete tasks, join events and get rewards!', 'Выполняйте задания, участвуйте в событиях и получайте награды!', "Vazifalarni bajaring, tadbirlarda qatnashing va mukofot oling!"],
+  ['Learn more', 'Подробнее', 'Batafsil'],
+  ['Your coins', 'Ваши монеты', 'Tangalaringiz'],
   ['AI tutor', 'ИИ-репетитор', 'AI ustoz'],
   ['Absent', 'Пропуск', 'Kelmadi'],
   ['absent', 'отсутствовали', 'kelmagan'],

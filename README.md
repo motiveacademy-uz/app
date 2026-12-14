@@ -162,3 +162,10 @@ The key stays on Supabase's server; it is never in the app. Each student can sen
 ## Coming next
 Online payment (Click / Payme) and push notifications need contracts/keys from those services first.
 A Google Play version can be made from this same app once it is in use.
+
+## 8. Update 7 — new coin shop
+- Shop looks like a real store: logo banner with your coins, category chips, 3 product cards per row, gold coin prices and an "Earn more coins" card.
+- Tap any item to open its window: big picture, short line, description, notes and the Buy button.
+- All 51 items have new pictures on a transparent background (`assets/shop/*.webp`). Merch pictures are real black blanks (hoodie, T-shirt, cap, backpack, bottle, notebook, pen, lanyard, tote) and a white mug, with the Motive Academy logo printed on them.
+- Names, short lines and descriptions are in `js/shop-images.js` (English, Russian, Uzbek). To use your own photo for an item, set its picture link in the admin Shop screen — it wins over the built-in one.
+- The old `assets/shop/*.jpg` files are no longer used and can be deleted from GitHub.

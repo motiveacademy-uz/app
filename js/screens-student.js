@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { t, lang, setLang, LANGS } from './i18n.js';
 import { esc, icon, starSvg, coinSvg, num, money, fmtDate, fmtDateTime, fmtTime, monthName, WEEKDAYS, initials, avatar, toast, sheet, confirmBox, emptyState, todayISO } from './ui.js';
 import { photoBlock, bindPhoto } from './screens-learn.js';
+import { shopImage, shopSub, shopDesc } from './shop-images.js';
 
 const readOnly = (ctx) => ctx.me.role !== 'student';
 const CAT_ICON = { Snacks: 'cup', Books: 'book', Merch: 'bag', Gadgets: 'phone', Discounts: 'percent', Experiences: 'spark', Study: 'book', Rewards: 'spark' };
@@ -226,37 +227,64 @@ export const rank = {
 };
 
 // ---------------- SHOP ----------------
+const COIN = (s = 18) => `<img class="coin-img" src="assets/coin.png" width="${s}" height="${s}" alt="">`;
+const itemImg = (i) => i.image_url || shopImage(i.name);
+function shopDetail(i, bal, ro, ctx) {
+  const can = bal.coins >= i.price && (i.stock === null || i.stock > 0);
+  const img = itemImg(i);
+  const body = `<div class="sd-img">${img ? `<img src="${esc(img)}" alt="">` : icon(CAT_ICON[i.category] || 'spark', 80, 1.4)}</div>
+    <div class="sd-top"><div><small class="sd-cat">${esc(t(i.category))}</small>${shopSub(i.name) ? `<p class="sd-sub">${esc(shopSub(i.name))}</p>` : ''}</div>
+      <span class="sd-price">${COIN(28)}${num(i.price)}</span></div>
+    ${shopDesc(i.name) ? `<p class="sd-desc">${esc(shopDesc(i.name))}</p>` : ''}
+    ${i.note || i.needs_approval || (i.stock !== null && i.stock <= 5) ? `<div class="sd-tags">${i.note ? `<span>${icon('clock', 14)} ${esc(t(i.note))}</span>` : i.needs_approval ? `<span>${icon('clock', 14)} ${esc(t('Manager approval'))}</span>` : ''}${i.stock !== null && i.stock <= 5 ? `<span class="r">${i.stock > 0 ? t('Only {n} left', { n: i.stock }) : t('Out of stock')}</span>` : ''}</div>` : ''}
+    ${ro ? '' : `<button class="btn big ${can ? '' : 'off'}" data-buy ${can ? '' : 'aria-disabled="true"'}>${can ? `${t('Buy')} · ${num(i.price)} ${t('coins')}` : i.stock === 0 ? t('Out of stock') : t('Need {n} more', { n: i.price - bal.coins })}</button>
+    <small class="muted sd-have">${t('Your coins')}: <b>${num(bal.coins)}</b></small>`}`;
+  sheet(i.name, body, (el, close) => {
+    el.classList.add('sheet-shop');
+    const b = el.querySelector('[data-buy]'); if (!b) return;
+    b.onclick = async () => {
+      if (b.getAttribute('aria-disabled')) return toast(t('Not enough coins yet — keep learning!'), 'info');
+      close();
+      if (!(await confirmBox(t('Buy "{x}" for {n} coins?', { x: i.name, n: i.price }), t('Buy')))) return;
+      try { const o = await api.buy(i.id); toast(o.status === 'pending' ? t('Request sent! The manager will approve it soon.') : t('Done! Show code {c} at reception.', { c: o.code })); ctx.refresh(); }
+      catch (err) { toast(t(err.message), 'err'); }
+    };
+  });
+}
 export const shop = {
   title: 'Shop',
   async render(ctx) {
     const [items, bal, orders] = await Promise.all([api.shop(), api.balance(ctx.sid), api.orders(ctx.sid)]);
+    ctx.state.items = items; ctx.state.bal = bal;
     const cat = ctx.state.cat || 'All';
     const shown = cat === 'All' ? items : items.filter((i) => i.category === cat);
-    const ro = readOnly(ctx);
-    return `<div class="page">
-      <div class="shop-top"><div class="shop-bal">${coinSvg(30)}<b>${num(bal.coins)}</b><small>${t('coins')}</small></div><small class="muted">${t('100 points = 1 coin')} · ${t('{n} pts to the next coin', { n: bal.next_coin ?? 100 })}</small></div>
-      <div class="chips">${['All', 'Snacks', 'Books', 'Merch', 'Gadgets', 'Discounts', 'Experiences'].map((c) => `<button class="chip ${c === cat ? 'on' : ''}" data-act="cat" data-c="${c}">${t(c)}</button>`).join('')}</div>
-      <div class="grid2">${shown.map((i) => {
-        const can = bal.coins >= i.price && (i.stock === null || i.stock > 0);
-        return `<div class="card item">
-          <div class="item-img cat-${esc(i.category)} ${i.image_url ? (/^assets\//.test(i.image_url) ? 'mock' : 'photo') : ''}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : icon(CAT_ICON[i.category] || 'spark', 46, 1.5)}</div>
-          <b class="item-name">${esc(i.name)}</b>
-          <span class="price">${coinSvg(18)}${num(i.price)}</span>
-          ${i.note ? `<small class="muted">${esc(t(i.note))}</small>` : ''}
-          ${i.stock !== null && i.stock <= 5 ? `<small class="r">${i.stock > 0 ? t('Only {n} left', { n: i.stock }) : t('Out of stock')}</small>` : ''}
-          ${ro ? '' : `<button class="btn sm ${can ? '' : 'off'}" data-act="buy" data-id="${i.id}" data-name="${esc(i.name)}" data-price="${i.price}" ${can ? '' : 'aria-disabled="true"'}>${can ? t('Buy') : i.stock === 0 ? t('Out of stock') : t('Need {n} more', { n: i.price - bal.coins })}</button>`}
-        </div>`; }).join('') || emptyState(t('Nothing here yet'))}</div>
-      ${orders.length ? `<h2 class="h2">${t('My orders')}</h2><div class="list">${orders.map((o) => `<div class="card row-card"><div><b>${esc(o.name)}</b><small>${esc(fmtDate(o.created_at))} · ${t('Code')} <b>${esc(o.code)}</b></small></div><span class="pill ${o.status === 'handed' ? 'present' : o.status === 'cancelled' ? 'absent' : o.status === 'pending' ? 'blue' : 'late'}">${t(o.status === 'new' ? 'Ready at reception' : o.status === 'handed' ? 'Received' : o.status === 'pending' ? 'Waiting for approval' : 'Cancelled')}</span></div>`).join('')}</div>` : ''}
+    const open = orders.filter((o) => o.status === 'new' || o.status === 'pending').length;
+    return `<div class="page shop2">
+      <div class="shop-intro"><p>${t('Get cool items, support Motive Academy and be part of our community!')}</p>
+        ${orders.length ? `<button class="shop-cart" data-act="orders" aria-label="${esc(t('My orders'))}">${icon('bag', 22)}${open ? '<i></i>' : ''}</button>` : ''}</div>
+      <div class="shop-banner"><img src="assets/logo.png" alt="Motive Academy">
+        <div class="shop-wallet"><span class="sw-coins">${COIN(26)}<b>${num(bal.coins)}</b> <small>${t('coins')}</small></span><small>${t('{n} pts to the next coin', { n: bal.next_coin ?? 100 })}</small></div></div>
+      <div class="chips shop-chips">${['All', 'Snacks', 'Books', 'Merch', 'Gadgets', 'Discounts', 'Experiences'].map((c) => `<button class="chip ${c === cat ? 'on' : ''}" data-act="cat" data-c="${c}">${t(c)}</button>`).join('')}</div>
+      <div class="sgrid">${shown.map((i) => {
+        const img = itemImg(i); const sub = shopSub(i.name);
+        const soon = bal.coins < i.price;
+        return `<button class="sitem" data-act="open" data-id="${i.id}">
+          <span class="simg">${img ? `<img src="${esc(img)}" alt="" loading="lazy" decoding="async">` : icon(CAT_ICON[i.category] || 'spark', 40, 1.5)}${i.stock === 0 ? `<em class="sflag">${t('Out of stock')}</em>` : ''}</span>
+          <b class="sname">${esc(i.name)}</b>
+          ${sub ? `<small class="ssub">${esc(sub)}</small>` : ''}
+          <span class="sprice ${soon ? 'soon' : ''}">${COIN(18)}${num(i.price)}</span>
+        </button>`; }).join('') || emptyState(t('Nothing here yet'))}</div>
+      <a class="earn-card" href="#/rank"><img src="assets/coin.png" alt="" width="56" height="56"><span><b>${t('Earn more coins')}</b><small>${t('Complete tasks, join events and get rewards!')}</small></span><span class="earn-go">${t('Learn more')} ›</span></a>
+      ${orders.length ? `<h2 class="h2" id="my-orders">${t('My orders')}</h2><div class="list">${orders.map((o) => `<div class="card row-card"><div><b>${esc(o.name)}</b><small>${esc(fmtDate(o.created_at))} · ${t('Code')} <b>${esc(o.code)}</b></small></div><span class="pill ${o.status === 'handed' ? 'present' : o.status === 'cancelled' ? 'absent' : o.status === 'pending' ? 'blue' : 'late'}">${t(o.status === 'new' ? 'Ready at reception' : o.status === 'handed' ? 'Received' : o.status === 'pending' ? 'Waiting for approval' : 'Cancelled')}</span></div>`).join('')}</div>` : ''}
     </div>`;
   },
   bind(root, ctx) {
-    root.addEventListener('click', async (e) => {
+    root.addEventListener('click', (e) => {
       const c = e.target.closest('[data-act=cat]'); if (c) { ctx.state.cat = c.dataset.c; return ctx.refresh(); }
-      const b = e.target.closest('[data-act=buy]'); if (!b) return;
-      if (b.getAttribute('aria-disabled')) return toast(t('Not enough coins yet — keep learning!'), 'info');
-      if (!(await confirmBox(t('Buy "{x}" for {n} coins?', { x: b.dataset.name, n: b.dataset.price }), t('Buy')))) return;
-      try { const o = await api.buy(b.dataset.id); toast(o.status === 'pending' ? t('Request sent! The manager will approve it soon.') : t('Done! Show code {c} at reception.', { c: o.code })); ctx.refresh(); }
-      catch (err) { toast(t(err.message), 'err'); }
+      if (e.target.closest('[data-act=orders]')) return root.querySelector('#my-orders')?.scrollIntoView({ behavior: 'smooth' });
+      const o = e.target.closest('[data-act=open]'); if (!o) return;
+      const it = (ctx.state.items || []).find((x) => String(x.id) === o.dataset.id);
+      if (it) shopDetail(it, ctx.state.bal, readOnly(ctx), ctx);
     });
   },
 };
