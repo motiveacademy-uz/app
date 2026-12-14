@@ -620,6 +620,9 @@ const ROWS = [
   ['Ask, or check a student essay', 'Спросите или проверьте эссе ученика', "So'rang yoki o'quvchi inshosini tekshiring"],
   ['English · Русский · O‘zbek', 'English · Русский · O‘zbek', 'English · Русский · O‘zbek'],
   ['All students, every group', 'Все ученики, все группы', "Barcha o'quvchilar, barcha guruhlar"],
+  ['Motive AI tutor', 'ИИ-репетитор Motive', 'Motive AI ustoz'],
+  ['English, IELTS, Russian or Maths — ask in any language', 'Английский, IELTS, русский или математика — спрашивайте на любом языке', "Ingliz tili, IELTS, rus tili yoki matematika — istalgan tilda so'rang"],
+  ['Ask anything…', 'Спросите что угодно…', "Istalgan savolni bering…"],
 ];
 const D = { ru: {}, uz: {} };
 for (const [en, ru, uz] of ROWS) { D.ru[en] = ru; D.uz[en] = uz; }

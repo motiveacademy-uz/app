@@ -18,11 +18,13 @@ export const home = {
     const kids = parent ? ctx.children : [];
     const childName = parent ? (kids.find((k) => k.id === ctx.sid)?.full_name || '') : ctx.me.full_name;
     const tools = [
-      ['Homework', 'book', '#/homework', '#334155', h.hwDue ? t('{n} to do', { n: h.hwDue }) : t('All done'), 1],
-      ['Results', 'chart', '#/results', '#0F766E', t('Scores and progress'), 1],
-      ['Payments', 'wallet', '#/payments', '#B91C1C', h.payDue ? t('Due {d}', { d: fmtDate(h.payDue.due_on) }) : t('All paid'), 1],
-      ['Mock exams', 'clip', '#/exams', '#6D28D9', t('Practice tests')], ['Word builder', 'cards', '#/words', '#1E5EFF', t('Learn new words')],
-      ['Translator', 'translate', '#/translate', '#0B1F4B', 'EN · RU · UZ'], ['Library', 'library', '#/library', '#C2410C', t('Books and audio'), 1], ['AI tutor', 'spark', '#/tutor', '#15803D', t('Ask anything')],
+      ['Homework', 'book', '#/homework', 'linear-gradient(140deg,#6366F1,#8B5CF6)', h.hwDue ? t('{n} to do', { n: h.hwDue }) : t('All done'), 1, '#7C3AED'],
+      ['Results', 'chart', '#/results', 'linear-gradient(140deg,#14B8A6,#0EA5E9)', t('Scores and progress'), 1, '#0EA5E9'],
+      ['Payments', 'wallet', '#/payments', 'linear-gradient(140deg,#FB7185,#F97316)', h.payDue ? t('Due {d}', { d: fmtDate(h.payDue.due_on) }) : t('All paid'), 1, '#F97316'],
+      ['Mock exams', 'clip', '#/exams', 'linear-gradient(140deg,#A855F7,#EC4899)', t('Practice tests'), 0, '#D946EF'],
+      ['Word builder', 'cards', '#/words', 'linear-gradient(140deg,#3B82F6,#06B6D4)', t('Learn new words'), 0, '#3B82F6'],
+      ['Translator', 'translate', '#/translate', 'linear-gradient(140deg,#F59E0B,#F97316)', 'EN · RU · UZ', 0, '#F59E0B'],
+      ['Library', 'library', '#/library', 'linear-gradient(140deg,#22C55E,#10B981)', t('Books and audio'), 1, '#10B981'],
     ].filter((x) => !parent || x[5]);
     return `
     <div class="page home">
@@ -59,12 +61,20 @@ export const home = {
       ${h.events.length ? `<div class="sec-head"><h2>${t('Events')}</h2><a href="#/news">${t('See all ›')}</a></div>
       <div class="hscroll">${h.events.map((e, i) => `<a class="ev-card c${i % 3}" href="#/news"><b>${esc(e.title)}</b>${icon(i % 3 === 0 ? 'mic' : i % 3 === 1 ? 'clip' : 'film', 58, 1.5)}<span>${esc(fmtDate(e.event_at, { weekday: 'short', day: 'numeric', month: 'short' }))}</span></a>`).join('')}</div>` : ''}
       ${h.courses.length ? `<div class="sec-head"><h2>${parent ? t('Courses') : t('My courses')}</h2><a href="#/schedule">${t('Schedule ›')}</a></div>
-      <div class="list">${h.courses.map((c) => `<div class="card course"><span class="tag-sq" style="background:${esc(c.color)}">${esc(c.course.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.course)}</b><small>${esc(c.group)}</small></div></div>`).join('')}</div>` : ''}
+      <div class="list">${h.courses.map((c) => `<div class="card course" style="--cc:${esc(c.color)}"><span class="tag-sq" style="background:${esc(c.color)}">${esc(c.course.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.course)}</b><small>${esc(c.group)}</small></div></div>`).join('')}</div>` : ''}
+      ${!parent ? `<div class="card ai-home">
+        <div class="ai-head"><span class="ai-ic">${icon('spark', 26)}</span><div><b>${t('Motive AI tutor')}</b><small>${t('English, IELTS, Russian or Maths — ask in any language')}</small></div></div>
+        <form data-ai-ask><input class="inp" name="q" autocomplete="off" placeholder="${esc(t('Ask anything…'))}" aria-label="${esc(t('Ask anything…'))}"><button class="go" aria-label="${esc(t('Send'))}">${icon('send', 20)}</button></form>
+        <div class="starters">${[['Explain the Present Perfect with examples', 'Present Perfect'], ['Help me understand fractions step by step', 'Fractions'], ['Check my sentence: "I am agree with you"', 'Check a sentence']].map(([q, l]) => `<button type="button" class="chip" data-ai-q="${esc(q)}">${esc(t(l))}</button>`).join('')}</div>
+      </div>` : ''}
       <a class="card row-card progress-link" href="#/student/${ctx.sid}">${starSvg(26)}<div><b>${parent ? t('Progress of {x}', { x: childName.split(' ')[0] }) : t('My progress')}</b><small>${t('Points by month, badges and achievements')}</small></div>${icon('chev')}</a>
-      <div class="tools">${tools.map(([label, ic, href, bg, sub]) => `<a href="${href}" class="tool" style="background:${bg}"><span class="tool-top"><b>${t(label)}</b>${icon(ic, 20)}</span><small>${esc(sub)}</small></a>`).join('')}</div>
+      <div class="tools">${tools.map(([label, ic, href, bg, sub, , tc]) => `<a href="${href}" class="tool" style="background:${bg};--tc:${tc}"><span class="tool-top"><b>${t(label)}</b>${icon(ic, 20)}</span><small>${esc(sub)}</small></a>`).join('')}</div>
     </div>`;
   },
   bind(root, ctx) {
+    const askAI = (q) => { if (!q.trim()) return; try { sessionStorage.setItem('motive-ai-q', q.trim()); } catch { /* ignore */ } location.hash = '#/tutor'; };
+    root.querySelector('[data-ai-ask]')?.addEventListener('submit', (e) => { e.preventDefault(); askAI(e.target.q.value); });
+    root.addEventListener('click', (e) => { const b = e.target.closest('[data-ai-q]'); if (b) askAI(b.dataset.aiQ); });
     root.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'soon') soon();
@@ -229,7 +239,7 @@ export const shop = {
       <div class="grid2">${shown.map((i) => {
         const can = bal.coins >= i.price && (i.stock === null || i.stock > 0);
         return `<div class="card item">
-          <div class="item-img cat-${esc(i.category)}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : icon(CAT_ICON[i.category] || 'spark', 46, 1.5)}</div>
+          <div class="item-img cat-${esc(i.category)} ${i.image_url ? (/^assets\//.test(i.image_url) ? 'mock' : 'photo') : ''}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : icon(CAT_ICON[i.category] || 'spark', 46, 1.5)}</div>
           <b class="item-name">${esc(i.name)}</b>
           <span class="price">${coinSvg(18)}${num(i.price)}</span>
           ${i.note ? `<small class="muted">${esc(t(i.note))}</small>` : ''}

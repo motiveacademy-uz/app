@@ -1,6 +1,7 @@
 import { store } from './store.js';
 import { SEED_EXAMS, SEED_VOCAB, SEED_LIBRARY } from './learn-seed.js';
 import { parseExam, grade } from './learn.js';
+import { SHOP_IMAGES } from './shop-images.js';
 // DEMO data source: realistic sample data kept in this browser only.
 // It mirrors the Supabase rules (points, coins, shop, rankings) so the app behaves the same.
 const KEY = 'motive-demo-v2';
@@ -270,7 +271,7 @@ const api = {
     rows.forEach((r, i) => { r.place = i > 0 && rows[i - 1].points === r.points ? rows[i - 1].place : i + 1; });
     return wait(rows);
   },
-  async shop() { return wait(db.shop.filter((i) => i.active).sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))); },
+  async shop() { return wait(db.shop.filter((i) => i.active).map((i) => ({ ...i, image_url: i.image_url || SHOP_IMAGES[i.name] || null })).sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))); },
   async buy(itemId) {
     const m = need('student');
     const it = db.shop.find((i) => i.id === itemId && i.active);
@@ -546,5 +547,6 @@ Object.assign(api, {
   },
   async deleteLibraryItem(item) { need('teacher', 'admin'); db.library = db.library.filter((x) => x.id !== item.id); save(); return wait(true); },
   async ai() { const e = new Error('not_configured'); e.code = 'not_configured'; throw e; },
+  async aiStream() { const e = new Error('not_configured'); e.code = 'not_configured'; throw e; },
 });
 export default api;

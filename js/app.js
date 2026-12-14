@@ -21,6 +21,8 @@ const NAV = {
   teacher: [['t/home', 'Groups', 'users'], ['learn', 'Learning', 'book'], ['rank', 'Ranking', 'trophy'], ['news', 'News', 'news'], ['me', 'Profile', 'user']],
   admin: [['a/home', 'Dashboard', 'grid'], ['a/posts', 'Posts', 'news'], ['a/people', 'People', 'users'], ['a/pay', 'Payments', 'money'], ['a/shop', 'Shop', 'bag']],
 };
+// every menu tab has its own colour
+const NAV_COLOR = { home: '#4F6BFF', schedule: '#F97316', rank: '#EAB308', shop: '#EC4899', news: '#10B981', me: '#0EA5E9', learn: '#8B5CF6', 't/home': '#4F6BFF', 'a/home': '#4F6BFF', 'a/posts': '#10B981', 'a/people': '#8B5CF6', 'a/pay': '#EF4444', 'a/shop': '#EC4899', results: '#0EA5E9', payments: '#EF4444' };
 const HOME = { student: 'home', parent: 'home', teacher: 't/home', admin: 'a/home', manager: 'learn', kassir: 'learn' };
 // CRM staff roles (manager, cashier) get the learning tools and rankings in the app
 ROUTES.manager = ROUTES.kassir = { learn: L.learn, news: S.news, me: S.me, ...LEARN };
@@ -68,7 +70,7 @@ async function render(soft = false) {
       ${DEMO ? `<div class="demo-bar">${t('Demo mode — sample data')} <button data-reset>${t('Reset')}</button></div>` : ''}
       ${isHome ? '' : `<header class="top">${showBack ? `<button class="icon-btn" data-back aria-label="${esc(t('Back'))}">${icon('back')}</button>` : ''}<h1 id="ttl">${esc(title)}</h1></header>`}
       <main class="view ${isHome ? 'no-top' : ''}" id="view" tabindex="-1">${loading()}</main>
-      <nav class="tabbar" aria-label="${esc(t('Main menu'))}">${nav.map(([k, label, ic]) => `<a href="#/${k}" class="${k === r.key || (EXTRA_NAV[me.role]?.[r.key] === k) ? 'on' : ''}" aria-label="${esc(t(label))}" ${k === r.key ? 'aria-current="page"' : ''}>${icon(ic)}<span>${esc(t(label))}</span></a>`).join('')}</nav>`;
+      <nav class="tabbar" aria-label="${esc(t('Main menu'))}">${nav.map(([k, label, ic]) => `<a href="#/${k}" style="--c:${NAV_COLOR[k] || '#4F6BFF'}" class="${k === r.key || (EXTRA_NAV[me.role]?.[r.key] === k) ? 'on' : ''}" aria-label="${esc(t(label))}" ${k === r.key ? 'aria-current="page"' : ''}>${icon(ic)}<span>${esc(t(label))}</span></a>`).join('')}</nav>`;
     app.querySelector('[data-back]')?.addEventListener('click', () => (history.length > 1 ? history.back() : (location.hash = '#/' + HOME[me.role])));
     app.querySelector('[data-reset]')?.addEventListener('click', async () => { api.resetDemo(); toast(t('Demo data reset')); render(); });
   }

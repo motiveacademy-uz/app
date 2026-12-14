@@ -128,6 +128,17 @@ The key stays on Supabase's server; it is never in the app. Each student can sen
 - **AI tutor:** chat in the student's language, speaking practice, and IELTS Writing checks with estimated bands.
 - **+5 points** once a day for finishing a word session or a mock exam (rule `daily_practice`; set its points to 0 to switch it off).
 
+
+## 7. Update 6 — new look, maths in the AI tutor, shop pictures
+- **New look:** rounded friendly font (Nunito), soft pastel background, colourful tiles and a colourful bottom menu (each tab has its own colour).
+- **AI tutor on the home screen:** a big "Motive AI tutor" card under *My courses* — type a question or tap a suggestion.
+- **Maths:** formulas in AI answers are shown properly (fractions, powers, roots) using KaTeX, which is included in `vendor/katex` (MIT licence).
+  The chat no longer zooms in or scrolls sideways on iPhone (text boxes use 16px text).
+- **Shop pictures:** merch pictures with the Motive Academy logo (T-shirt, hoodie, cap, mug, bottle, notebook, pen, lanyard, tote bag, stickers) and
+  picture cards for discounts and experiences are in `assets/shop`. Snacks, books and gadgets show real photos from Wikimedia Commons,
+  Open Food Facts and Open Library (free licences). The list is in `js/shop-images.js`. A picture an admin sets for an item always wins.
+  T-shirt, hoodie and cap photos are from the open-source mockuptooly project (GPL-3.0); the other merch pictures were rendered for Motive Academy.
+
 ## Files
 | File | What it is |
 |---|---|
@@ -138,6 +149,9 @@ The key stays on Supabase's server; it is never in the app. Each student can sen
 | `supabase/functions/ai/index.ts` | The AI tutor (Supabase Edge Function `ai`) |
 | `js/screens-learn.js` | Mock exams, word builder, translator, library, AI tutor, progress pages, ranking |
 | `js/learn-seed.js` | The starter tests, word sets and library links |
+| `js/shop-images.js` | Which picture each shop item shows |
+| `assets/shop/` | Merch and reward pictures |
+| `vendor/katex/` | Maths formulas in AI answers |
 | `js/i18n.js` | All texts in English, Russian and Uzbek |
 | `js/screens-student.js` | Student and parent screens |
 | `js/screens-staff.js` | Teacher and admin screens |

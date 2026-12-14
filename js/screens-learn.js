@@ -34,11 +34,56 @@ function speak(text, l) {
   try { const u = new SpeechSynthesisUtterance(text); u.lang = l === 'ru' ? 'ru-RU' : l === 'uz' ? 'uz-UZ' : 'en-GB'; speechSynthesis.cancel(); speechSynthesis.speak(u); }
   catch { toast(t('Your phone cannot read text aloud'), 'info'); }
 }
-// tiny, safe formatting for AI answers: **bold**, `code`, bullet lists, line breaks
+// ---------- formatting AI answers: **bold**, *italic*, `code`, lists, and maths ($…$ / $$…$$ / \(…\) / \[…\]) ----------
+let katexLoading = null;
+export function loadKatex() {
+  if (window.katex) return Promise.resolve(true);
+  if (!katexLoading) {
+    katexLoading = new Promise((resolve) => {
+      const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'vendor/katex/katex.min.css'; document.head.appendChild(css);
+      const js = document.createElement('script'); js.src = 'vendor/katex/katex.min.js'; js.onload = () => resolve(true); js.onerror = () => resolve(false); document.head.appendChild(js);
+    });
+  }
+  return katexLoading;
+}
+const hasMath = (t) => /\$[^$\s]|\\\(|\\\[|\\frac|\^\{/.test(t || '');
+// when KaTeX is not loaded yet: readable plain maths (½-style is not possible for every fraction, so a/b)
+function plainMath(tex) {
+  let x = tex;
+  for (let k = 0; k < 4; k += 1) x = x.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)');
+  return x.replace(/\\sqrt\{([^{}]*)\}/g, '√($1)').replace(/\\times/g, '×').replace(/\\div/g, '÷').replace(/\\cdot/g, '·').replace(/\\pm/g, '±')
+    .replace(/\\le(q)?/g, '≤').replace(/\\ge(q)?/g, '≥').replace(/\\neq/g, '≠').replace(/\\approx/g, '≈').replace(/\\pi/g, 'π').replace(/\\degree|\^\{?\\circ\}?/g, '°')
+    .replace(/\^\{?2\}?/g, '²').replace(/\^\{?3\}?/g, '³').replace(/\\(left|right|,|;|!|quad|qquad)/g, ' ').replace(/\\text\{([^{}]*)\}/g, '$1')
+    .replace(/\(([\w.²³]+)\)\/\(([\w.²³]+)\)/g, '$1/$2').replace(/[{}]/g, '').replace(/\\/g, '');
+}
+function renderMath(tex, display) {
+  if (!display) tex = tex.replace(/\\frac/g, '\\dfrac'); // bigger, easier-to-read fractions inside sentences
+  if (window.katex) { try { return window.katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: 'ignore', output: 'html' }); } catch { /* fall through */ } }
+  return `<span class="math-fallback">${esc(plainMath(tex))}</span>`;
+}
+function inline(t) {
+  return t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*(?!\s)([^*\n]+?)\*(?=[\s).,:;!?]|$)/g, '$1<i>$2</i>')
+    .replace(/(^|[\s(])_(?!\s)([^_\n]+?)_(?=[\s).,:;!?]|$)/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
+}
 function rich(text) {
-  return esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
-    .split('\n').map((l) => (/^\s*[-*•]\s+/.test(l) ? `<li>${l.replace(/^\s*[-*•]\s+/, '')}</li>` : /^#{1,4}\s+/.test(l) ? `<b>${l.replace(/^#{1,4}\s+/, '')}</b><br>` : l + '<br>')).join('')
-    .replace(/(<li>.*?<\/li>)+/g, (m) => `<ul>${m}</ul>`).replace(/<\/ul><br>/g, '</ul>');
+  const math = [];
+  const keep = (tex, display) => { math.push(renderMath(tex.trim(), display)); return `\u0000${math.length - 1}\u0000`; };
+  let s = String(text || '')
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => keep(m, true)).replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => keep(m, true))
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => keep(m, false)).replace(/\$(?!\s)([^$\n]{1,200}?)(?<!\s)\$/g, (_, m) => keep(m, false));
+  s = esc(s);
+  const out = []; let list = null;
+  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  s.split('\n').forEach((line) => {
+    let m;
+    if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); return; }
+    if ((m = line.match(/^\s*(\d+)[.)]\s+(.*)$/))) { if (list !== 'ol') { close(); out.push(`<ol start="${m[1]}">`); list = 'ol'; } out.push(`<li>${inline(m[2])}</li>`); return; }
+    close();
+    if ((m = line.match(/^\s*#{1,4}\s+(.*)$/))) { out.push(`<b>${inline(m[1])}</b><br>`); return; }
+    out.push(line.trim() ? inline(line) + '<br>' : '<br>');
+  });
+  close();
+  return out.join('').replace(/(<br>){3,}/g, '<br><br>').replace(/^(<br>)+|(<br>)+$/g, '').replace(/\u0000(\d+)\u0000/g, (_, n) => math[Number(n)]);
 }
 const groupOptions = (groups, sel) => `<option value="">${t('All groups')}</option>` + groups.map((g) => `<option value="${g.id}" ${g.id === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('');
 async function staffGroups(ctx) { try { return ctx.me.role === 'admin' ? await api.groups() : await api.myGroups(); } catch { return []; } }
@@ -749,6 +794,7 @@ export const tutor = {
   },
   bind(root, ctx) {
     const s = ctx.state, k = 'motive-ai-' + ctx.me.id;
+    if (!window.katex && ((s.msgs || []).some((m) => hasMath(m.content)) || hasMath(s.feedback))) loadKatex().then((ok) => ok && ctx.refresh(true));
     const save = () => store.set(k, JSON.stringify(s.msgs.slice(-30)));
     const send = async (q) => {
       if (!q.trim() || s.busy) return;
@@ -758,6 +804,7 @@ export const tutor = {
         const live = (txt) => { const el = document.querySelector('[data-live]'); if (el) { el.classList.remove('typing'); el.innerHTML = rich(txt); const v = document.getElementById('view'); v?.scrollTo?.(0, v.scrollHeight); } };
         const r = api.aiStream ? await api.aiStream('chat', payload, live) : await api.ai('chat', payload);
         s.msgs.push({ role: 'assistant', content: r.reply }); s.left = r.left;
+        if (hasMath(r.reply)) await loadKatex();
       } catch (e) { s.err = aiError(e); s.msgs.pop(); }
       s.busy = false; save(); ctx.refresh(true);
     };
@@ -767,6 +814,8 @@ export const tutor = {
       const tk = e.target.closest('[data-task]'); if (tk) { s.task = Number(tk.dataset.task); const f = root.querySelector('[data-wr]'); s.essay = f.essay.value; s.wprompt = f.prompt.value; return ctx.refresh(true); }
       if (e.target.closest('[data-act=clear]')) { s.msgs = []; s.err = ''; save(); ctx.refresh(true); }
     });
+    let pending = null; try { pending = sessionStorage.getItem('motive-ai-q'); sessionStorage.removeItem('motive-ai-q'); } catch { /* ignore */ }
+    if (pending && !s.busy) { s.mode = 'chat'; setTimeout(() => send(pending), 0); }
     const chat = root.querySelector('[data-chat]'); if (chat) { const v = document.getElementById('view'); setTimeout(() => v?.scrollTo?.(0, v.scrollHeight), 20); }
     const bar = root.querySelector('[data-send]');
     if (bar) {

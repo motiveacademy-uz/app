@@ -1,6 +1,7 @@
 // LIVE data source: Supabase (database + logins). Same functions as api-demo.js.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, LOGIN_DOMAIN } from './config.js';
+import { SHOP_IMAGES } from './shop-images.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, storageKey: 'motive-auth' } });
 let profile = null;
@@ -109,7 +110,8 @@ const api = {
   async ledger(sid) { return ok(await sb.from('points_ledger').select('points, coins, reason, created_at').eq('student_id', sid).order('created_at', { ascending: false }).limit(30)); },
   async rules() { return ok(await sb.from('points_rules').select('label, points, coins, sort').gt('points', 0).order('sort')); },
   async ranking(scope, period, sid, grp) { return ok(await sb.rpc('ranking', { scope, period, who: sid || (profile?.role === 'student' ? uid() : null), grp: grp || null })) || []; },
-  async shop() { return ok(await sb.from('shop_items').select('*').eq('active', true).order('sort').order('price')); },
+  // a picture set by the admin wins; otherwise the built-in picture for that item name
+  async shop() { return ok(await sb.from('shop_items').select('*').eq('active', true).order('sort').order('price')).map((i) => ({ ...i, image_url: i.image_url || SHOP_IMAGES[i.name] || null })); },
   async runRewards() { try { await sb.rpc('run_reward_jobs'); } catch { /* not installed yet */ } },
   async wallOfFame() { try { return ok(await sb.rpc('wall_of_fame')); } catch { return []; } },
   async buy(itemId) {
