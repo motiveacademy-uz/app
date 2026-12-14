@@ -14,6 +14,9 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const wd = (d) => ((new Date(d).getDay() + 6) % 7) + 1;
 const hm = (t) => (t || '').slice(0, 5);
 const uid = () => profile?.id;
+const LM = (sid) => 'motive-skills-' + sid;
+function localMarks(sid) { try { return JSON.parse(localStorage.getItem(LM(sid)) || '[]'); } catch { return []; } }
+function saveLocalMark(row) { try { const a = localMarks(row.student_id); a.unshift({ ...row, local: true, created_at: new Date().toISOString() }); localStorage.setItem(LM(row.student_id), JSON.stringify(a.slice(0, 300))); } catch { /* storage full or blocked */ } }
 
 async function loadProfile() {
   const { data: { session } } = await sb.auth.getSession();
@@ -189,7 +192,7 @@ const api = {
       sb.from('vocab_sets').select('id, title, subject, level, words, owner_id, group_id, published, created_at').order('owner_id', { nullsFirst: false }).order('title').then(ok),
       profile?.role === 'student' ? sb.from('vocab_progress').select('set_id, learned, data').eq('student_id', uid()).then(ok) : Promise.resolve([]),
     ]);
-    return sets.map((v) => { const p = prog.find((x) => x.set_id === v.id); return { ...v, mine: v.owner_id === uid(), count: (v.words || []).length, learned: p?.learned || 0, progress: p?.data || {} }; });
+    return sets.filter((v) => v.title !== '__library__').map((v) => { const p = prog.find((x) => x.set_id === v.id); return { ...v, mine: v.owner_id === uid(), count: (v.words || []).length, learned: p?.learned || 0, progress: p?.data || {} }; });
   },
   async vocabSet(id) {
     const [v, p] = await Promise.all([sb.from('vocab_sets').select('*').eq('id', id).single().then(ok),
@@ -216,6 +219,34 @@ const api = {
     return true;
   },
   async deleteVocabSet(id) { ok(await sb.from('vocab_sets').delete().eq('id', id)); return true; },
+  // built-in word library (Oxford 3000, Russian, phrases): progress lives in one hidden personal set
+  async libProgress() {
+    if (profile?.role !== 'student') return { data: {} };
+    const set = ok(await sb.from('vocab_sets').select('id').eq('owner_id', uid()).eq('title', '__library__').maybeSingle());
+    if (!set) return { data: {} };
+    const p = ok(await sb.from('vocab_progress').select('data').eq('student_id', uid()).eq('set_id', set.id).maybeSingle());
+    return { id: set.id, data: p?.data || {} };
+  },
+  async saveLibProgress(data, learned) {
+    if (profile?.role !== 'student') return false;
+    let set = ok(await sb.from('vocab_sets').select('id').eq('owner_id', uid()).eq('title', '__library__').maybeSingle());
+    if (!set) set = ok(await sb.from('vocab_sets').insert({ title: '__library__', subject: 'English', owner_id: uid(), words: [], published: false }).select('id').single());
+    ok(await sb.from('vocab_progress').upsert({ student_id: uid(), set_id: set.id, data, learned, updated_at: new Date().toISOString() }, { onConflict: 'student_id,set_id' }));
+    return true;
+  },
+  // skill scores (0–100) for the progress page; before 06_skills.sql is run they stay on this phone
+  async skillMarks(sid) {
+    sid = sid || uid();
+    const r = await sb.from('skill_marks').select('skill, score, source, title, taken_on, created_at').eq('student_id', sid).order('created_at', { ascending: false }).limit(400);
+    if (r.error) return localMarks(sid);
+    return [...r.data, ...localMarks(sid).filter((m) => m.local)];
+  },
+  async addSkillMark(m) {
+    const row = { student_id: m.student_id || uid(), skill: m.skill, score: Math.max(0, Math.min(100, Math.round(m.score))), source: m.source || 'practice', title: m.title || null, taken_on: iso(new Date()) };
+    const r = await sb.from('skill_marks').insert(row);
+    if (r.error) { if (row.student_id !== uid()) throw new Error('Please run 06_skills.sql in Supabase first'); saveLocalMark(row); }
+    return true;
+  },
 
   // ---------- library ----------
   async library() { return ok(await sb.from('library_items').select('*').order('created_at', { ascending: false }).limit(500)); },

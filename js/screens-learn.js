@@ -3,9 +3,10 @@
 import { api } from './api.js';
 import { t, lang } from './i18n.js';
 import { esc, icon, starSvg, coinSvg, num, fmtDate, monthName, avatar, toast, sheet, confirmBox, emptyState, formData, loading } from './ui.js';
-import { parseExam, examToText, review, isLearned, resizeImage, freeTranslate, norm } from './learn.js';
+import { parseExam, examToText, isLearned, resizeImage, freeTranslate, norm } from './learn.js';
 import { store } from './store.js';
 import { CENTER } from './config.js';
+import * as WL from './wordlib.js';
 
 const isStaff = (ctx) => ['teacher', 'admin', 'manager', 'kassir'].includes(ctx.me.role);
 const isStudent = (ctx) => ctx.me.role === 'student';
@@ -176,6 +177,7 @@ export const student = {
       ${c.tests?.length ? `<div class="card"><h2 class="h3">${t('Test results')}</h2>${c.tests.map((x) => `<div class="row-item"><span>${esc(x.title)}<small>${esc(fmtDate(x.taken_on))}</small></span><b>${num(x.score)} / ${num(x.max)}</b></div>`).join('')}</div>` : ''}
       ${c.recent.length ? `<div class="card"><h2 class="h3">${t('Latest achievements')}</h2>${c.recent.map((r) => `<div class="row-item"><span>${esc(t(r.reason))}<small>${esc(fmtDate(r.at))}</small></span><span class="b gold">+${r.points} ${t('pts')}</span></div>`).join('')}</div>` : ''}
       ${!c.full ? `<p class="muted small center">${t('Attendance, homework and test scores are visible only to the student, their parents and teachers.')}</p>` : ''}
+      ${c.full !== false ? `<a class="btn full" href="#/skills${c.is_me ? '' : '/' + esc(id)}">${icon('chart', 18)} ${t('Skills and exam results')}</a>` : ''}
       ${c.is_me ? `<div class="row2"><a class="btn ghost" href="#/rank">${icon('trophy', 18)} ${t('Ranking')}</a><a class="btn ghost" href="#/words">${icon('cards', 18)} ${t('Word builder')}</a></div>` : ''}
     </div>`;
   },
@@ -427,32 +429,118 @@ export const words = {
   title: 'Word builder',
   async render(ctx) {
     const id = ctx.params[0];
+    if (id === 'lib') return libDeckView(ctx, ctx.params[1]);
     if (id) return setView(ctx, id);
     const staff = isStaff(ctx);
-    const sets = await api.vocabSets();
+    const [sets, lib] = await Promise.all([api.vocabSets(), libraryBlock(ctx).catch(() => '')]);
     const mine = sets.filter((s) => s.mine), center = sets.filter((s) => !s.mine);
     const card = (s) => `<a class="card vset" href="#/words/${s.id}" style="--c:${SUBJ_COLOR[s.subject] || '#334155'}">
       <div class="vs-top"><span class="tag">${esc(t(s.subject))}${s.level ? ' · ' + esc(s.level) : ''}</span>${staff && !s.mine && !s.published ? `<span class="pill absent">${t('Hidden')}</span>` : ''}</div>
       <b>${esc(s.mine ? t('My words') : s.title)}</b>
       ${isStudent(ctx) ? `<div class="pbar"><i style="width:${pctOf(s.learned, s.count)}%"></i></div><small class="muted">${t('{l} of {n} learned', { l: s.learned, n: s.count })} · ${t('{n} to review', { n: dueCount(s) })}</small>` : `<small class="muted">${t('{n} words', { n: s.count })}</small>`}
     </a>`;
-    return `<div class="page">
+    return `<div class="page wb">
+      ${lib}
       <div class="row2"><button class="btn ghost" data-act="add">${icon('plus', 18)} ${t('Add a word')}</button>${staff ? `<button class="btn" data-act="newset">${icon('plus', 18)} ${t('New word set')}</button>` : `<a class="btn ghost" href="#/translate">${icon('translate', 18)} ${t('Translator')}</a>`}</div>
       ${mine.length ? `<div class="list">${mine.map(card).join('')}</div>` : ''}
-      <h2 class="h2">${t('Word sets')}</h2>
-      <div class="list">${center.map(card).join('') || emptyState(t('No word sets yet'))}</div>
+      ${center.length || staff ? `<h2 class="h2">${t('Word sets from teachers')}</h2><div class="list">${center.map(card).join('') || emptyState(t('No word sets yet'))}</div>` : ''}
       <p class="muted small">${t('Words come back for review on the right day (1, 2, 4, 8, 16 days). A word is "learned" after 4 correct answers in a row.')}</p>
     </div>`;
   },
   bind(root, ctx) {
+    if (ctx.params[0] === 'lib') return bindLibDeck(root, ctx);
     if (ctx.params[0]) return bindSet(root, ctx);
     root.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'add') addWordSheet(ctx);
       if (b.dataset.act === 'newset') vocabSetSheet(ctx, null);
+      if (b.dataset.act === 'libtab') { ctx.state.lib = b.dataset.v; ctx.refresh(true); }
+      if (b.dataset.act === 'lv') { ctx.state['lv_' + (ctx.state.lib || 'en')] = b.dataset.v; ctx.refresh(true); }
     });
   },
 };
+
+// ---------- the built-in word library on the Word builder page
+const LIB_TABS = [['en', 'English', 'Oxford 3000'], ['ru', 'Русский', 'Russian'], ['ph', 'Phrases', 'Everyday phrases']];
+async function availableLevels(kind) {
+  const lv = kind === 'en' ? WL.EN_LEVELS : kind === 'ru' ? WL.RU_LEVELS : ['en', 'ru'];
+  const n = await Promise.all(lv.map((l) => WL.levelCount(kind, l)));
+  return lv.map((l, i) => [l, n[i]]).filter(([, c]) => c > 0);
+}
+async function libraryBlock(ctx) {
+  const tab = ctx.state.lib || 'en';
+  const lvs = await availableLevels(tab);
+  if (!lvs.length) return '';
+  const lv = lvs.find(([l]) => l === ctx.state['lv_' + tab])?.[0] || lvs[0][0];
+  const [decks, prog] = await Promise.all([WL.levelDecks(tab, lv), isStudent(ctx) ? WL.libProgress() : Promise.resolve({})]);
+  await WL.resolveImages(decks.map((d) => d.words[0]?.img), 3000);
+  const all = decks.flatMap((d) => d.words);
+  const learned = WL.learnedIn(all, prog), later = WL.laterIn(all, prog);
+  const lvLabel = (l) => (tab === 'ph' ? (l === 'ru' ? 'Русский' : 'English') : l);
+  return `<section class="lib">
+    <div class="lib-tabs">${LIB_TABS.map(([k, a, b]) => `<button class="${k === tab ? 'on' : ''}" data-act="libtab" data-v="${k}"><b>${esc(k === 'ph' ? t(a) : a)}</b><small>${esc(t(b))}</small></button>`).join('')}</div>
+    <div class="chips lib-lv">${lvs.map(([l, c]) => `<button class="chip ${l === lv ? 'on' : ''}" data-act="lv" data-v="${l}">${esc(lvLabel(l))} <small>${num(c)}</small></button>`).join('')}</div>
+    <div class="card lib-head">
+      <div class="lib-h1"><div><b>${tab === 'ph' ? t('Everyday phrases') : tab === 'ru' ? t('Russian words · {l}', { l: lv }) : t('Oxford 3000 · {l}', { l: lv })}</b><small class="muted">${isStudent(ctx) ? t('{l} of {n} learned', { l: learned, n: all.length }) : t('{n} words', { n: all.length })}</small></div>
+        ${isStudent(ctx) ? `<span class="ring sm" style="--p:${pctOf(learned, all.length)}"><b>${pctOf(learned, all.length)}%</b></span>` : ''}</div>
+      ${isStudent(ctx) ? `<div class="pbar"><i style="width:${pctOf(learned, all.length)}%"></i></div>` : ''}
+      <div class="row2"><a class="btn" href="#/words/lib/${tab}.${lv}.all.0">${icon('cards', 18)} ${t('Learn new words')}</a>${later ? `<a class="btn ghost later-btn" href="#/words/lib/${tab}.${lv}.later.0">${t('Learn later')} <b>${later}</b></a>` : `<a class="btn ghost" href="#/words/lib/${tab}.${lv}.all.0?m=quiz">${icon('check', 18)} ${t('Quiz')}</a>`}</div>
+    </div>
+    <div class="deck-grid">${decks.map((d) => { const l = WL.learnedIn(d.words, prog); return `<a class="deck" href="#/words/lib/${d.id}" style="--c:${d.color}">
+      ${WL.picture(d.words[0], 'cover')}<span class="deck-b"><b>${esc(d.title)}</b><small>${t('{n} words', { n: d.words.length })}${isStudent(ctx) && l ? ` · ${l} ✓` : ''}</small>${isStudent(ctx) ? `<span class="pbar thin"><i style="width:${pctOf(l, d.words.length)}%"></i></span>` : ''}</span></a>`; }).join('')}</div>
+  </section>`;
+}
+
+// ---------- one deck of the library: word list + practice
+async function libDeckView(ctx, id) {
+  const s = ctx.state;
+  const [deck, prog] = await Promise.all([WL.deckById(id), isStudent(ctx) ? WL.libProgress() : Promise.resolve({})]);
+  s.deck = deck; s.prog = { ...prog };
+  ctx.setTitle(deck.title);
+  if (s.sess) { await WL.resolveImages(s.sess.list.map((w) => w.img), 3500); return WL.sessionHtml(s.sess); }
+  // straight into practice from the level card (#/words/lib/x.all.0 or .later.0)
+  if (deck.topic === 'all' || deck.topic === 'later') {
+    const list = WL.pickWords(deck.words, s.prog, 20, deck.topic === 'later');
+    if (!list.length) return `<div class="page">${emptyState(t('Nothing to practise here yet'))}</div>`;
+    s.sess = WL.newSession(ctx.query?.m === 'quiz' ? 'quiz' : 'swipe', list, deck.words); await WL.resolveImages(list.map((w) => w.img), 3500); return WL.sessionHtml(s.sess);
+  }
+  await WL.resolveImages(deck.words.map((w) => w.img), 3500);
+  const learned = WL.learnedIn(deck.words, s.prog), later = WL.laterIn(deck.words, s.prog);
+  const stateOf = (w) => { const p = s.prog[w.k]; return isLearned(p) ? `<span class="pill present">${t('learned')}</span>` : p && !p.b ? `<span class="pill late">${t('later')}</span>` : p ? `<span class="lv">${'●'.repeat(p.b)}${'○'.repeat(Math.max(0, 4 - p.b))}</span>` : ''; };
+  return `<div class="page wb">
+    <div class="card deck-head" style="--c:${deck.color}">${WL.picture(deck.words[0], 'cover')}<div><small>${esc(deck.kind === 'ph' ? t('Everyday phrases') : (deck.kind === 'ru' ? 'Русский' : 'Oxford 3000') + ' · ' + deck.lv)}</small><b>${esc(deck.title)}</b>
+      <small>${isStudent(ctx) ? t('{l} of {n} learned', { l: learned, n: deck.words.length }) + (later ? ' · ' + t('{n} to learn later', { n: later }) : '') : t('{n} words', { n: deck.words.length })}</small>${isStudent(ctx) ? `<span class="pbar"><i style="width:${pctOf(learned, deck.words.length)}%"></i></span>` : ''}</div></div>
+    <button class="card mode main" data-mode="swipe">${icon('cards', 28)}<span><b>${t('Swipe cards')}</b><small>${t('Right = I know it · Left = learn later')}</small></span>${icon('chev', 20)}</button>
+    <div class="modes ${WL.canListen() ? 'm3' : 'm2'}">
+      <button class="card mode" data-mode="quiz">${icon('check', 24)}<b>${t('Quiz')}</b><small>${t('Choose the right translation')}</small></button>
+      <button class="card mode" data-mode="spell">${icon('edit', 24)}<b>${t('Spelling')}</b><small>${t('Type the word')}</small></button>
+      ${WL.canListen() ? `<button class="card mode" data-mode="say">${icon('mic', 24)}<b>${t('Say it')}</b><small>${t('Check your pronunciation')}</small></button>` : ''}
+    </div>
+    ${later ? `<button class="btn ghost full later-btn" data-mode="later">${t('Practise "learn later" words')} <b>${later}</b></button>` : ''}
+    <h2 class="h2">${t('All words')}</h2>
+    <div class="wlist">${deck.words.map((w, i) => `<div class="witem">${WL.picture(w, 'thumb')}<span class="wi-t"><b>${esc(w.w)}</b>${w.ipa ? `<small class="ipa">${esc(w.ipa)}</small>` : ''}<small>${esc(w.mean)}${w.other ? ' · ' + esc(w.other) : ''}</small></span><span class="wi-r">${stateOf(w)}<button class="icon-btn xs" data-say="${i}" aria-label="${esc(t('Listen'))}">${icon('volume', 16)}</button></span></div>`).join('')}</div>
+  </div>`;
+}
+function bindLibDeck(root, ctx) {
+  const s = ctx.state;
+  if (s.sess) {
+    return WL.bindSession(root, {
+      ss: s.sess, progress: s.prog,
+      save: async (p) => { if (isStudent(ctx)) await WL.saveLib({ ...(await WL.libProgress()), ...p }); },
+      refresh: () => ctx.refresh(true),
+      exit: () => { s.sess = null; if (s.deck.topic === 'all' || s.deck.topic === 'later') { if (history.length > 1) history.back(); else location.hash = '#/words'; } else ctx.refresh(true); },
+      restart: (mode, list) => { s.sess = WL.newSession(mode, list || WL.pickWords(s.deck.words, s.prog, 20), s.deck.words); ctx.refresh(true); },
+    });
+  }
+  root.addEventListener('click', (e) => {
+    const say = e.target.closest('[data-say]'); if (say) { const w = s.deck.words[Number(say.dataset.say)]; return WL.speak(w.w, w.say); }
+    const m = e.target.closest('[data-mode]'); if (!m) return;
+    const later = m.dataset.mode === 'later';
+    const list = WL.pickWords(s.deck.words, s.prog, 20, later);
+    if (!list.length) return toast(t('Nothing to practise here yet'), 'info');
+    s.sess = WL.newSession(later ? 'swipe' : m.dataset.mode, list, s.deck.words); ctx.refresh(true);
+  });
+}
 
 function addWordSheet(ctx, preset = {}) {
   sheet(t('Add a word'), `<form class="form">
@@ -516,21 +604,23 @@ function vocabSetSheet(ctx, set) {
   });
 }
 
+const setEntries = (set) => set.words.map((w) => ({ k: w.w, w: w.w, ipa: '', pos: '', ex: w.ex || '', mean: meaningOf(w, set), other: otherOf(w, set), img: set.subject === 'Russian' ? w.en || '' : w.w, tp: 'school', say: speakLang(set) }));
 async function setView(ctx, id) {
   const set = await api.vocabSet(id);
   ctx.state.set = set;
   ctx.setTitle(set.mine ? t('My words') : set.title);
   const s = ctx.state;
-  if (s.session) return sessionView(ctx);
+  if (s.sess) { await WL.resolveImages(s.sess.list.map((w) => w.img), 3000); return WL.sessionHtml(s.sess); }
   const learned = set.words.filter((w) => isLearned(set.progress[w.w])).length;
   const due = dueCount(set);
   const canEdit = set.mine || isStaff(ctx);
   return `<div class="page">
     <div class="card vs-head"><div><b>${t('{l} of {n} learned', { l: learned, n: set.words.length })}</b><small class="muted">${t('{n} to review today', { n: due })}</small></div><div class="pbar"><i style="width:${pctOf(learned, set.words.length)}%"></i></div></div>
-    <div class="modes">
-      <button class="card mode" data-mode="cards">${icon('cards', 26)}<b>${t('Flashcards')}</b><small>${t('See the word, remember the meaning')}</small></button>
-      <button class="card mode" data-mode="quiz">${icon('check', 26)}<b>${t('Quiz')}</b><small>${t('Choose the right translation')}</small></button>
-      <button class="card mode" data-mode="spell">${icon('edit', 26)}<b>${t('Spelling')}</b><small>${t('Type the word')}</small></button>
+    <button class="card mode main" data-mode="swipe">${icon('cards', 28)}<span><b>${t('Swipe cards')}</b><small>${t('Right = I know it · Left = learn later')}</small></span>${icon('chev', 20)}</button>
+    <div class="modes ${WL.canListen() ? 'm3' : 'm2'}">
+      <button class="card mode" data-mode="quiz">${icon('check', 24)}<b>${t('Quiz')}</b><small>${t('Choose the right translation')}</small></button>
+      <button class="card mode" data-mode="spell">${icon('edit', 24)}<b>${t('Spelling')}</b><small>${t('Type the word')}</small></button>
+      ${WL.canListen() ? `<button class="card mode" data-mode="say">${icon('mic', 24)}<b>${t('Say it')}</b><small>${t('Check your pronunciation')}</small></button>` : ''}
     </div>
     <div class="sec-head"><h2>${t('All words')}</h2>${canEdit && !set.mine ? `<button class="btn sm ghost" data-act="edit">${icon('edit', 16)} ${t('Edit')}</button>` : set.mine ? `<button class="btn sm ghost" data-act="addw">${icon('plus', 16)} ${t('Add')}</button>` : ''}</div>
     <div class="card">${set.words.map((w, i) => { const p = set.progress[w.w]; return `<div class="row-item word-row"><span><span class="wtop"><b>${esc(w.w)}</b><button class="icon-btn xs" data-say="${i}" aria-label="${esc(t('Listen'))}">${icon('volume', 16)}</button></span><small>${esc(meaningOf(w, set))}${otherOf(w, set) ? ' · ' + esc(otherOf(w, set)) : ''}</small>${w.ex ? `<small class="ex">${esc(w.ex)}</small>` : ''}</span>
@@ -538,93 +628,28 @@ async function setView(ctx, id) {
   </div>`;
 }
 
-function pickSession(set, size = 15) {
-  const today = todayKey();
-  const due = set.words.filter((w) => { const p = set.progress[w.w]; return p && p.d <= today && !isLearned(p); });
-  const fresh = set.words.filter((w) => !set.progress[w.w]);
-  const review2 = set.words.filter((w) => { const p = set.progress[w.w]; return p && p.d <= today && isLearned(p); });
-  let pick = [...due, ...fresh, ...review2].slice(0, size);
-  if (pick.length < Math.min(5, set.words.length)) pick = [...set.words].sort(() => Math.random() - 0.5).slice(0, Math.min(size, set.words.length));
-  return pick.sort(() => Math.random() - 0.5);
-}
-
-function sessionView(ctx) {
-  const s = ctx.state, set = s.set, ss = s.session;
-  if (ss.i >= ss.list.length) {
-    return `<div class="page"><div class="card score-card good"><span class="ring big" style="--p:${pctOf(ss.right, ss.list.length)}"><b>${ss.right}/${ss.list.length}</b></span>
-      <div><b>${t('Session finished!')}</b><small>${ss.points ? t('+5 points for today’s practice') : t('Great job — come back tomorrow for the next review.')}</small></div></div>
-      <div class="row2"><button class="btn ghost" data-act="again">${icon('refresh', 18)} ${t('Once more')}</button><button class="btn" data-act="exit">${t('Done')}</button></div></div>`;
-  }
-  const w = ss.list[ss.i];
-  const head = `<div class="sess-top"><button class="icon-btn" data-act="exit" aria-label="${esc(t('Close'))}">${icon('x')}</button><div class="pbar"><i style="width:${pctOf(ss.i, ss.list.length)}%"></i></div><small>${ss.i + 1}/${ss.list.length}</small></div>`;
-  const say = `<button class="icon-btn" data-act="say" aria-label="${esc(t('Listen'))}">${icon('volume')}</button>`;
-  if (ss.mode === 'cards') {
-    return `<div class="page sess">${head}
-      <button class="flash ${ss.flipped ? 'flipped' : ''}" data-act="flip"><span class="front"><b>${esc(w.w)}</b><small>${t('Tap to see the meaning')}</small></span>
-        <span class="back"><b>${esc(meaningOf(w, set))}</b>${otherOf(w, set) ? `<small>${esc(otherOf(w, set))}</small>` : ''}${w.ex ? `<i>${esc(w.ex)}</i>` : ''}</span></button>
-      <div class="center">${say}</div>
-      ${ss.flipped ? `<div class="row2"><button class="btn ghost" data-ans="0">${t("I didn't know")}</button><button class="btn" data-ans="1">${t('I knew it')}</button></div>` : ''}</div>`;
-  }
-  if (ss.mode === 'quiz') {
-    if (!ss.opts || ss.optFor !== ss.i) {
-      const others = set.words.filter((x) => x.w !== w.w && meaningOf(x, set) && meaningOf(x, set) !== meaningOf(w, set)).sort(() => Math.random() - 0.5).slice(0, 3);
-      ss.opts = [w, ...others].sort(() => Math.random() - 0.5).map((x) => meaningOf(x, set)); ss.optFor = ss.i; ss.picked = null;
-    }
-    const right = meaningOf(w, set);
-    return `<div class="page sess">${head}<div class="card qword"><b>${esc(w.w)}</b>${say}</div>
-      <div class="list">${ss.opts.map((o, k) => `<button class="card qopt ${ss.picked !== null ? (o === right ? 'right' : k === ss.picked ? 'wrong' : '') : ''}" data-opt="${k}" ${ss.picked !== null ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>
-      ${ss.picked !== null ? `${w.ex ? `<p class="muted center"><i>${esc(w.ex)}</i></p>` : ''}<button class="btn full" data-act="next">${t('Next')}</button>` : ''}</div>`;
-  }
-  // spelling
-  return `<div class="page sess">${head}<div class="card qword"><b>${esc(meaningOf(w, set))}</b>${otherOf(w, set) ? `<small>${esc(otherOf(w, set))}</small>` : ''}</div>
-    <form data-spell class="form"><input class="inp big-inp" name="a" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(t('Type the word'))}" ${ss.checked ? 'disabled' : ''} value="${esc(ss.typed || '')}">
-    ${ss.checked ? `<div class="card ${ss.ok ? 'okbox' : 'badbox'}"><b>${ss.ok ? t('Correct!') : t('Correct answer')}: ${esc(w.w)}</b>${w.ex ? `<small>${esc(w.ex)}</small>` : ''}</div><button type="button" class="btn full" data-act="next">${t('Next')}</button>` : `<button class="btn full">${t('Check')}</button><button type="button" class="btn ghost full" data-act="hint">${t('Show the first letters')}</button>`}</form></div>`;
-}
-
 function bindSet(root, ctx) {
   const s = ctx.state, set = s.set;
-  const answer = async (right) => {
-    const ss = s.session, w = ss.list[ss.i];
-    set.progress[w.w] = review(set.progress[w.w], right, todayKey());
-    if (right) ss.right += 1;
-    ss.done += 1; ss.i += 1; ss.flipped = false; ss.checked = false; ss.typed = ''; ss.picked = null;
-    if (ss.i >= ss.list.length) {
-      const learned = set.words.filter((x) => isLearned(set.progress[x.w])).length;
-      try { await api.saveProgress(set.id, set.progress, learned); } catch (e) { toast(t(e.message), 'err'); }
-      if (ss.done >= Math.min(10, set.words.length)) ss.points = await api.practiceDone('words');
-    }
-    ctx.refresh(true);
-  };
+  if (s.sess) {
+    const all = setEntries(set);
+    return WL.bindSession(root, {
+      ss: s.sess, progress: set.progress,
+      save: async (p) => { const learned = set.words.filter((x) => isLearned(p[x.w])).length; await api.saveProgress(set.id, p, learned); },
+      refresh: () => ctx.refresh(true),
+      exit: () => { s.sess = null; ctx.refresh(true); },
+      restart: (mode, list) => { s.sess = WL.newSession(mode, list || WL.pickWords(all, set.progress, 15), all); ctx.refresh(true); },
+    });
+  }
   root.addEventListener('click', async (e) => {
     const m = e.target.closest('[data-mode]');
-    if (m) { s.session = { mode: m.dataset.mode, list: pickSession(set), i: 0, right: 0, done: 0 }; if (!s.session.list.length) { s.session = null; return toast(t('Add some words first'), 'info'); } return ctx.refresh(); }
+    if (m) { const all = setEntries(set); const list = WL.pickWords(all, set.progress, 15); if (!list.length) return toast(t('Add some words first'), 'info'); s.sess = WL.newSession(m.dataset.mode, list, all); return ctx.refresh(true); }
     const say = e.target.closest('[data-say]'); if (say) return speak(set.words[Number(say.dataset.say)].w, speakLang(set));
     const dw = e.target.closest('[data-delw]');
     if (dw) { set.words.splice(Number(dw.dataset.delw), 1); await api.saveVocabSet({ id: set.id, title: set.title, subject: set.subject, level: set.level, words: set.words, personal: true }); return ctx.refresh(true); }
-    const ans = e.target.closest('[data-ans]'); if (ans) return answer(ans.dataset.ans === '1');
-    const opt = e.target.closest('[data-opt]');
-    if (opt) { const ss = s.session; ss.picked = Number(opt.dataset.opt); ss.lastRight = ss.opts[ss.picked] === meaningOf(ss.list[ss.i], set); return ctx.refresh(true); }
     const b = e.target.closest('[data-act]'); if (!b) return;
-    const ss = s.session;
-    switch (b.dataset.act) {
-      case 'flip': ss.flipped = !ss.flipped; if (ss.flipped) speak(ss.list[ss.i].w, speakLang(set)); ctx.refresh(true); break;
-      case 'say': speak(ss.list[ss.i].w, speakLang(set)); break;
-      case 'next': answer(ss.mode === 'quiz' ? ss.lastRight : ss.ok); break;
-      case 'hint': { const w = ss.list[ss.i].w; const inp = root.querySelector('[name=a]'); inp.value = w.slice(0, Math.max(1, Math.ceil(w.length / 3))); inp.focus(); break; }
-      case 'exit': s.session = null; ctx.refresh(); break;
-      case 'again': s.session = { mode: ss.mode, list: pickSession(set), i: 0, right: 0, done: 0 }; ctx.refresh(); break;
-      case 'edit': vocabSetSheet(ctx, set); break;
-      case 'addw': addWordSheet(ctx); break;
-      default:
-    }
+    if (b.dataset.act === 'edit') vocabSetSheet(ctx, set);
+    if (b.dataset.act === 'addw') addWordSheet(ctx);
   });
-  root.querySelector('[data-spell]')?.addEventListener('submit', (e) => {
-    e.preventDefault(); const ss = s.session; const v = e.target.a.value;
-    if (!v.trim()) return;
-    ss.typed = v; ss.checked = true; ss.ok = norm(v) === norm(ss.list[ss.i].w);
-    ctx.refresh(true);
-  });
-  const inp = root.querySelector('[data-spell] input:not([disabled])'); if (inp) setTimeout(() => inp.focus(), 50);
 }
 
 // =====================================================================

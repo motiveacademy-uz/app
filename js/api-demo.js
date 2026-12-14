@@ -94,7 +94,7 @@ function seed() {
   }
   // results
   const ielts = [5.5, 5.5, 6.0, 6.0, 6.5, 6.5];
-  ['s1', 's2', 's3', 's4', 's7'].forEach((sid, n) => ielts.forEach((b, i) => db.results.push({ id: uid(), student_id: sid, group_id: 'g1', title: `IELTS mock #${i + 1}`, score: Math.min(9, b + (n === 2 ? 0.5 : n === 4 ? -0.5 : 0)), max_score: 9, taken_on: iso(addDays(today, -150 + i * 28)), details: i === 5 ? { L: 7, R: 6.5, W: 6, S: 6.5 } : null })));
+  ['s1', 's2', 's3', 's4', 's7'].forEach((sid, n) => ielts.forEach((b, i) => db.results.push({ id: uid(), student_id: sid, group_id: 'g1', title: `IELTS mock #${i + 1}`, score: Math.min(9, b + (n === 2 ? 0.5 : n === 4 ? -0.5 : 0)), max_score: 9, taken_on: iso(addDays(today, -150 + i * 28)), details: i >= 2 ? { L: Math.min(9, b + 0.5), R: b, W: Math.max(4, b - 0.5), S: b } : null })));
   ['s1', 's4', 's6'].forEach((sid) => [64, 70, 68, 74, 76, 80].forEach((v, i) => db.results.push({ id: uid(), student_id: sid, group_id: 'g2', title: i === 5 ? 'Algebra quiz' : `Monthly test ${i + 1}`, score: v - (sid === 's6' ? 6 : 0), max_score: 100, taken_on: iso(addDays(today, -150 + i * 28)) })));
   // payments: last 3 months paid, current month due
   const m0 = new Date(today.getFullYear(), today.getMonth(), 1);
@@ -426,6 +426,10 @@ function learnSeed() {
   db.vocab = SEED_VOCAB.map((v, i) => ({ id: 'v' + (i + 1), title: v.title, subject: v.subject, level: v.level, owner_id: null, published: true, group_id: null,
     words: v.words.map(([w, a, b, ex]) => (v.subject === 'Russian' ? { w, uz: a, en: b, ex } : { w, uz: a, ru: b, ex })) }));
   db.vprog = [];
+  const ago = (n) => iso(addDays(new Date(), -n));
+  db.skills = [['grammar', 62, 'teacher', 'Unit 4 grammar test', 40], ['grammar', 70, 'teacher', 'Unit 6 grammar test', 12], ['vocabulary', 74, 'words', 'Quiz', 9], ['vocabulary', 82, 'words', 'Spelling', 3],
+    ['pronunciation', 68, 'teacher', 'Speaking club', 20], ['pronunciation', 76, 'words', 'Say it', 2], ['speaking', 66, 'teacher', 'Speaking test', 15], ['writing', 58, 'teacher', 'Essay: technology', 7]]
+    .map(([skill, score, source, title, d]) => ({ student_id: 's1', skill, score, source, title, taken_on: ago(d), created_at: ago(d) + 'T10:00:00Z' }));
   db.library = SEED_LIBRARY.map((l, i) => ({ id: 'l' + (i + 1), ...l, created_at: new Date().toISOString(), published: true }));
   save();
 }
@@ -535,6 +539,15 @@ Object.assign(api, {
     save(); return wait(true);
   },
   async deleteVocabSet(id) { db.vocab = db.vocab.filter((v) => v.id !== id); db.vprog = db.vprog.filter((p) => p.set_id !== id); save(); return wait(true); },
+  async libProgress() { learnSeed(); const m = me(); return wait({ data: db.vprog.find((x) => x.set_id === 'lib' && x.student_id === m.id)?.data || {} }); },
+  async saveLibProgress(data, learned) { return this.saveProgress('lib', data, learned); },
+  async skillMarks(sid) { learnSeed(); sid = sid || me().id; db.skills ||= []; return wait(db.skills.filter((x) => x.student_id === sid).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+  async addSkillMark(m) {
+    learnSeed(); db.skills ||= []; const sid = m.student_id || me().id;
+    if (sid !== me().id) need('teacher', 'admin');
+    db.skills.push({ student_id: sid, skill: m.skill, score: Math.max(0, Math.min(100, Math.round(m.score))), source: m.source || 'practice', title: m.title || null, taken_on: iso(new Date()), created_at: new Date().toISOString() });
+    save(); return wait(true);
+  },
 
   async library() { learnSeed(); return wait([...db.library].sort((a, b) => b.created_at.localeCompare(a.created_at))); },
   async libraryUrl(item) { return item.url || item.data_url || '#'; },
