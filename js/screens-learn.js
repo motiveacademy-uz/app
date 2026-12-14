@@ -591,7 +591,7 @@ export const translate = {
   async render(ctx) {
     const s = ctx.state;
     s.from ||= lang() === 'en' ? 'uz' : 'en'; s.to ||= s.from === 'en' ? (lang() === 'en' ? 'uz' : lang()) : 'en';
-    let hist = []; try { hist = JSON.parse(store.get('motive-tr-' + ctx.me.id) || '[]'); } catch { /* ignore */ }
+    let hist = []; try { hist = JSON.parse(store.get('motive-tr2-' + ctx.me.id) || '[]'); } catch { /* ignore */ }
     const sel = (name, v) => `<select class="inp" name="${name}" aria-label="${esc(t(name === 'from' ? 'From' : 'To'))}">${TL.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     return `<div class="page tr">
       <form class="card form" data-tr>
@@ -599,9 +599,9 @@ export const translate = {
         <textarea class="inp" name="text" rows="4" maxlength="2000" placeholder="${esc(t('Type a word or a sentence'))}">${esc(s.text || '')}</textarea>
         <button class="btn full">${icon('translate', 18)} ${t('Translate')}</button>
       </form>
-      ${s.out ? `<div class="card tr-out"><p>${esc(s.out)}</p><small class="muted">${s.via === 'ai' ? t('Translated by AI') : t('Free translator')}</small>
+      ${s.out ? `<div class="card tr-out"><p>${esc(s.out)}</p><small class="muted">${s.via === 'ai' ? t('Translated by AI') : t('Free translator')}${s.ms ? ` · ${(s.ms / 1000).toFixed(1)} s` : ''}${s.trace && isStaff(ctx) ? `<br>${esc(s.trace)}` : ''}</small>
         <div class="acts"><button class="icon-btn" data-act="say" aria-label="${esc(t('Listen'))}">${icon('volume', 18)}</button><button class="icon-btn" data-act="copy" aria-label="${esc(t('Copy'))}">${icon('copy', 18)}</button>${isStudent(ctx) || isStaff(ctx) ? `<button class="btn sm ghost" data-act="save">${icon('plus', 16)} ${t('My words')}</button>` : ''}</div></div>` : ''}
-      ${hist.length ? `<h2 class="h2">${t('Recent')}</h2><div class="card">${hist.map((h, i) => `<button class="row-item tr-h" data-h="${i}"><span>${esc(h.text)}<small>${esc(h.out)}</small></span><small class="muted">${h.from.toUpperCase()}→${h.to.toUpperCase()}</small></button>`).join('')}</div>` : ''}
+      ${hist.length ? `<h2 class="h2">${t('Recent')}</h2><div class="card">${hist.slice(0, 10).map((h, i) => `<button class="row-item tr-h" data-h="${i}"><span>${esc(h.text)}<small>${esc(h.out)}</small></span><small class="muted">${h.from.toUpperCase()}→${h.to.toUpperCase()}</small></button>`).join('')}</div>` : ''}
     </div>`;
   },
   bind(root, ctx) {
@@ -612,22 +612,28 @@ export const translate = {
       e.preventDefault(); const text = form.text.value.trim(); if (!text) return;
       const btn = form.querySelector('.btn'); btn.disabled = true; btn.textContent = t('Translating…');
       s.text = text;
+      // the same text translated before on this phone: show it at once
+      let hist0 = []; try { hist0 = JSON.parse(store.get('motive-tr2-' + ctx.me.id) || '[]'); } catch { /* ignore */ }
+      const seen = hist0.find((h) => h.text.toLowerCase() === text.toLowerCase() && h.from === s.from && h.to === s.to);
+      if (seen) { Object.assign(s, { out: seen.out, via: 'ai', ms: 0, trace: '' }); ctx.refresh(true); return; }
+      const t0 = performance.now();
       try {
-        try { const r = await api.ai('translate', { text, from: s.from, to: s.to, lang: lang() }); s.out = r.reply; s.via = 'ai'; }
+        try { const r = await api.ai('translate', { text, from: s.from, to: s.to, lang: lang() }); s.out = r.reply; s.via = 'ai'; s.trace = (r.trace || []).join(' · '); }
         catch (err) {
           // the free translator is poor for Uzbek, so it is used only between English and Russian
           if (s.from !== 'uz' && s.to !== 'uz' && ['limit', 'not_configured', 'not_deployed', 'ai_failed'].includes(err.code)) { s.out = await freeTranslate(text, s.from, s.to); s.via = 'free'; }
           else throw new Error(aiError(err));
         }
-        let hist = []; try { hist = JSON.parse(store.get('motive-tr-' + ctx.me.id) || '[]'); } catch { /* ignore */ }
-        hist = [{ text, out: s.out, from: s.from, to: s.to }, ...hist.filter((h) => h.text !== text)].slice(0, 10);
-        store.set('motive-tr-' + ctx.me.id, JSON.stringify(hist));
+        let hist = []; try { hist = JSON.parse(store.get('motive-tr2-' + ctx.me.id) || '[]'); } catch { /* ignore */ }
+        s.ms = Math.round(performance.now() - t0);
+        hist = [{ text, out: s.out, from: s.from, to: s.to }, ...hist.filter((h) => h.text !== text)].slice(0, 30);
+        store.set('motive-tr2-' + ctx.me.id, JSON.stringify(hist));
         ctx.refresh(true);
       } catch (err) { toast(t(err.message), 'err'); btn.disabled = false; btn.textContent = t('Translate'); }
     });
     root.addEventListener('click', async (e) => {
       const h = e.target.closest('[data-h]');
-      if (h) { const hist = JSON.parse(store.get('motive-tr-' + ctx.me.id) || '[]'); Object.assign(s, hist[Number(h.dataset.h)]); ctx.refresh(true); return; }
+      if (h) { const hist = JSON.parse(store.get('motive-tr2-' + ctx.me.id) || '[]'); Object.assign(s, hist[Number(h.dataset.h)]); ctx.refresh(true); return; }
       const b = e.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'swap') { [s.from, s.to] = [s.to, s.from]; s.text = s.out || form.text.value; s.out = ''; ctx.refresh(true); }
       if (b.dataset.act === 'say') speak(s.out, s.to);

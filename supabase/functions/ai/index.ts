@@ -4,7 +4,7 @@
 // Then Edge Functions → Secrets → add ONE of these keys:
 //   GEMINI_API_KEY     (Google AI Studio — has a free tier)
 //   ANTHROPIC_API_KEY  (Claude — paid)
-// Optional: AI_MODEL to choose another model (default gemini-3.6-flash, then gemini-flash-latest / gemini-3.5-flash-lite; or claude-haiku-5-5).
+// Optional: AI_MODEL_FAST (translation and chat, default gemini-3.5-flash-lite) and AI_MODEL (essays and tests, default gemini-3.6-flash).
 // The key stays on Supabase's server; the app never sees it.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -57,29 +57,52 @@ How you work:
 }
 
 // ---------- AI providers ----------
-// Thinking makes answers slower. Chat and translation think as little as possible; essays and tests think a bit more.
+// Speed plan:
+//  • quick jobs (translation, chat) use the small "Flash-Lite" models with as little thinking as possible
+//  • every model gets a time limit; a model that is slow or busy is skipped instead of waited for
+//  • translations are saved, so the same word or sentence comes back instantly next time (for everyone)
+//  • the answer carries a short timing trace, so slow steps can be seen
+const QUICK = new Set(['translate', 'chat']);
 const LEVEL: Record<string, string> = { chat: 'minimal', translate: 'minimal', writing: 'low', exam: 'low', words: 'low' };
+const LIMIT_MS: Record<string, number> = { translate: 12000, chat: 20000, writing: 45000, exam: 60000, words: 45000 };
+
+function geminiModels(mode: string) {
+  const fast = Deno.env.get('AI_MODEL_FAST'), smart = Deno.env.get('AI_MODEL');
+  const list = QUICK.has(mode)
+    ? [fast, 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.6-flash']
+    : [smart, 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'];
+  return [...new Set(list.filter(Boolean) as string[])];
+}
 
 function geminiBody(system: string, msgs: Msg[], maxTokens: number, level: string | null) {
   return JSON.stringify({
     system_instruction: { parts: [{ text: system }] },
     contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
     // thinking tokens count toward maxOutputTokens, so the limit is generous
-    generationConfig: { maxOutputTokens: maxTokens + 2000, temperature: 0.6, ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) },
+    generationConfig: { maxOutputTokens: maxTokens + 2000, temperature: 0.5, ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) },
   });
 }
 const partsText = (d: any) => (d?.candidates?.[0]?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || '').join('');
 
-// Opens a Gemini request, trying the next model (or a safer thinking level) when one is not available.
-async function openGemini(key: string, models: string[], level: string, stream: boolean, system: string, msgs: Msg[], maxTokens: number) {
+type Trace = string[];
+// Opens a Gemini request; a model that errors, refuses the thinking level or is too slow is skipped.
+async function openGemini(key: string, mode: string, stream: boolean, system: string, msgs: Msg[], maxTokens: number, trace: Trace) {
   let last = '';
-  for (const model of models) {
-    for (const lv of [...new Set([level, 'low', null])]) {
+  const limit = LIMIT_MS[mode] || 30000;
+  for (const model of geminiModels(mode)) {
+    for (const lv of [...new Set([LEVEL[mode] || 'low', 'low', null])]) {
+      const t0 = Date.now();
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: geminiBody(system, msgs, maxTokens, lv) });
-      if (r.ok) return { r, model };
+      let r: Response;
+      try {
+        r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: geminiBody(system, msgs, maxTokens, lv), signal: AbortSignal.timeout(limit) });
+      } catch {
+        trace.push(`${model} timeout ${Date.now() - t0}ms`); last = `${model}: too slow`; break;
+      }
+      if (r.ok) { trace.push(`${model} ${lv || '-'} ok ${Date.now() - t0}ms`); return { r, model }; }
       const d = await r.json().catch(() => ({}));
       last = `${model}: ${d?.error?.message || 'error ' + r.status}`;
+      trace.push(`${model} ${lv || '-'} ${r.status} ${Date.now() - t0}ms`);
       if (r.status === 400 && /think/i.test(last)) continue;      // this model does not take that thinking level
       break;
     }
@@ -116,6 +139,7 @@ function textStream(r: Response, pick: (ev: any) => string) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  const t0 = Date.now(); const trace: Trace = [];
   try {
     const gemini = Deno.env.get('GEMINI_API_KEY');
     const claude = Deno.env.get('ANTHROPIC_API_KEY');
@@ -126,11 +150,20 @@ Deno.serve(async (req) => {
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, apiKey, {
       global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
     });
-    const [{ data: take, error }, body] = await Promise.all([sb.rpc('ai_take'), req.json()]);
+    const body = await req.json();
+    const mode = String(body.mode || 'chat');
+
+    // translations already made by anyone in the center come back instantly
+    const cacheKey = mode === 'translate' ? `${body.from}>${body.to}:${String(body.text || '').trim().toLowerCase().slice(0, 300)}` : null;
+    if (cacheKey) {
+      const { data: hit } = await sb.from('ai_cache').select('reply').eq('key', cacheKey).maybeSingle();
+      if (hit?.reply) return json({ reply: hit.reply, cached: true, trace: [`cache ${Date.now() - t0}ms`] });
+    }
+
+    const { data: take, error } = await sb.rpc('ai_take');
+    trace.push(`login ${Date.now() - t0}ms`);
     if (error) return json({ error: 'auth', message: error.message }, 401);
     if (!take?.allowed) return json({ error: take?.reason === 'limit' ? 'limit' : 'inactive', limit: take?.limit }, 429);
-
-    const mode = String(body.mode || 'chat');
     const staff = ['teacher', 'admin', 'manager', 'kassir'].includes(take.role);
     if ((mode === 'exam' || mode === 'words') && !staff) return json({ error: 'staff_only' }, 403);
 
@@ -141,30 +174,34 @@ Deno.serve(async (req) => {
     if (!msgs.length) return json({ error: 'empty' }, 400);
 
     const system = systemPrompt(mode, take, String(body.lang || 'uz'), body);
-    const maxTokens = mode === 'exam' ? 4000 : mode === 'words' ? 3000 : mode === 'writing' ? 1500 : mode === 'translate' ? 600 : 900;
-    const chosen = Deno.env.get('AI_MODEL');
-    const models = [...new Set([chosen, 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'].filter(Boolean) as string[])];
+    const maxTokens = mode === 'exam' ? 4000 : mode === 'words' ? 3000 : mode === 'writing' ? 1500 : mode === 'translate' ? 400 : 900;
     const stream = body.stream === true && (mode === 'chat' || mode === 'writing');
 
     if (stream) {
-      const head = { ...CORS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-AI-Left': String(take.left), 'Access-Control-Expose-Headers': 'X-AI-Left' };
-      if (gemini) { const { r } = await openGemini(gemini, models, LEVEL[mode] || 'low', true, system, msgs, maxTokens); return new Response(textStream(r, partsText), { headers: head }); }
-      const r = await openClaude(claude!, chosen || 'claude-haiku-5-5', true, system, msgs, maxTokens);
+      const head = { ...CORS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-AI-Left': String(take.left), 'Access-Control-Expose-Headers': 'X-AI-Left, X-AI-Trace' };
+      if (gemini) {
+        const { r } = await openGemini(gemini, mode, true, system, msgs, maxTokens, trace);
+        return new Response(textStream(r, partsText), { headers: { ...head, 'X-AI-Trace': trace.join(' | ') } });
+      }
+      const r = await openClaude(claude!, Deno.env.get('AI_MODEL') || 'claude-haiku-5-5', true, system, msgs, maxTokens);
       return new Response(textStream(r, (ev) => (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' ? ev.delta.text : '')), { headers: head });
     }
 
     let reply = '';
     if (gemini) {
-      const { r, model } = await openGemini(gemini, models, LEVEL[mode] || 'low', false, system, msgs, maxTokens);
+      const { r, model } = await openGemini(gemini, mode, false, system, msgs, maxTokens, trace);
       const d = await r.json();
       reply = partsText(d).trim();
       if (!reply) throw new Error(`${model}: empty answer (${d?.candidates?.[0]?.finishReason || d?.promptFeedback?.blockReason || 'unknown'})`);
     } else {
-      const d = await (await openClaude(claude!, chosen || 'claude-haiku-5-5', false, system, msgs, maxTokens)).json();
+      const d = await (await openClaude(claude!, Deno.env.get('AI_MODEL') || 'claude-haiku-5-5', false, system, msgs, maxTokens)).json();
       reply = (d?.content || []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('').trim();
     }
-    return json({ reply, left: take.left });
+    if (cacheKey && reply) await sb.from('ai_cache').upsert({ key: cacheKey, reply });
+    trace.push(`total ${Date.now() - t0}ms`);
+    return json({ reply, left: take.left, trace });
   } catch (e) {
-    return json({ error: 'ai_failed', message: String((e as Error)?.message || e).slice(0, 300) }, 502);
+    trace.push(`total ${Date.now() - t0}ms`);
+    return json({ error: 'ai_failed', message: String((e as Error)?.message || e).slice(0, 300), trace }, 502);
   }
 });
