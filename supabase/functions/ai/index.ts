@@ -4,7 +4,7 @@
 // Then Edge Functions → Secrets → add ONE of these keys:
 //   GEMINI_API_KEY     (Google AI Studio — has a free tier)
 //   ANTHROPIC_API_KEY  (Claude — paid)
-// Optional: AI_MODEL to choose another model (default gemini-3.6-flash or claude-haiku-5-5).
+// Optional: AI_MODEL to choose another model (default gemini-3.6-flash, then gemini-flash-latest / gemini-3.5-flash-lite; or claude-haiku-5-5).
 // The key stays on Supabase's server; the app never sees it.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -56,19 +56,33 @@ How you work:
   }
 }
 
-async function callGemini(key: string, model: string, system: string, msgs: Msg[], maxTokens: number) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: system }] },
-      contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      generationConfig: { maxOutputTokens: maxTokens, temperature: 0.6 },
-    }),
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Error(d?.error?.message || 'AI error ' + r.status);
-  return (d?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join('').trim();
+// Gemini: tries the chosen model first, then newer/lighter ones if that model is not available on this key.
+async function callGemini(key: string, models: string[], system: string, msgs: Msg[], maxTokens: number) {
+  let last = '';
+  for (const model of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: system }] },
+        contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+        // thinking is kept low so answers come fast; thinking tokens count toward maxOutputTokens, so the limit is generous
+        generationConfig: { maxOutputTokens: maxTokens + 3000, temperature: 0.6, thinkingConfig: { thinkingLevel: 'low' } },
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const text = (d?.candidates?.[0]?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || '').join('').trim();
+      if (text) return text;
+      last = `${model}: empty answer (${d?.candidates?.[0]?.finishReason || d?.promptFeedback?.blockReason || 'unknown'})`;
+      continue;
+    }
+    last = `${model}: ${d?.error?.message || 'error ' + r.status}`;
+    // wrong key or a blocked region: trying other models will not help
+    if (r.status === 400 && /API key|location/i.test(last)) break;
+    if (r.status === 403) break;
+  }
+  throw new Error(last || 'AI error');
 }
 
 async function callClaude(key: string, model: string, system: string, msgs: Msg[], maxTokens: number) {
@@ -89,11 +103,13 @@ Deno.serve(async (req) => {
     const claude = Deno.env.get('ANTHROPIC_API_KEY');
     if (!gemini && !claude) return json({ error: 'not_configured' }, 503);
 
-    const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    const apiKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    // the user's own login is passed on, so the database knows who is asking
+    const sb = createClient(Deno.env.get('SUPABASE_URL')!, apiKey, {
       global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
     });
     const { data: take, error } = await sb.rpc('ai_take');
-    if (error) return json({ error: 'auth' }, 401);
+    if (error) return json({ error: 'auth', message: error.message }, 401);
     if (!take?.allowed) return json({ error: take?.reason === 'limit' ? 'limit' : 'inactive', limit: take?.limit }, 429);
 
     const body = await req.json();
@@ -109,8 +125,10 @@ Deno.serve(async (req) => {
 
     const system = systemPrompt(mode, take, String(body.lang || 'uz'), body);
     const maxTokens = mode === 'exam' ? 4000 : mode === 'words' ? 3000 : mode === 'writing' ? 1500 : mode === 'translate' ? 600 : 900;
-    const model = Deno.env.get('AI_MODEL') || (gemini ? 'gemini-3.6-flash' : 'claude-haiku-5-5');
-    const reply = gemini ? await callGemini(gemini, model, system, msgs, maxTokens) : await callClaude(claude!, model, system, msgs, maxTokens);
+    const chosen = Deno.env.get('AI_MODEL');
+    const reply = gemini
+      ? await callGemini(gemini, [...new Set([chosen, 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'].filter(Boolean) as string[])], system, msgs, maxTokens)
+      : await callClaude(claude!, chosen || 'claude-haiku-5-5', system, msgs, maxTokens);
     return json({ reply, left: take.left });
   } catch (e) {
     return json({ error: 'ai_failed', message: String((e as Error)?.message || e).slice(0, 300) }, 502);

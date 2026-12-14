@@ -249,7 +249,7 @@ const api = {
       try { body = await error.context.json(); } catch { /* no body */ }
       const status = error.context?.status;
       const code = body?.error || (status === 404 || /Failed to send|fetch/i.test(error.message) ? 'not_deployed' : status === 401 ? 'inactive' : 'ai_failed');
-      const e = new Error(code); e.code = code; e.detail = body?.message; e.limit = body?.limit; throw e;
+      const e = new Error(code); e.code = code; e.detail = body?.message || (code === 'ai_failed' ? `HTTP ${status || '?'}` : ''); e.limit = body?.limit; throw e;
     }
     return data;
   },

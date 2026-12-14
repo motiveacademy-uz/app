@@ -22,7 +22,7 @@ const AI_MSG = {
   inactive: 'Your account is not active yet. Please contact the admin.',
   staff_only: 'Only teachers can do this.',
 };
-const aiError = (e) => t(AI_MSG[e.code || e.message] || 'The AI could not answer right now. Please try again.');
+const aiError = (e) => t(AI_MSG[e.code || e.message] || 'The AI could not answer right now. Please try again.') + (e.detail && !AI_MSG[e.code] ? ` (${String(e.detail).slice(0, 160)})` : '');
 
 // open a link or file in a new tab (opens the tab first, so phones don't block it)
 async function openLink(getUrl) {
@@ -614,7 +614,11 @@ export const translate = {
       s.text = text;
       try {
         try { const r = await api.ai('translate', { text, from: s.from, to: s.to, lang: lang() }); s.out = r.reply; s.via = 'ai'; }
-        catch (err) { if (err.code === 'limit' || err.code === 'not_configured' || err.code === 'not_deployed' || err.code === 'ai_failed') { s.out = await freeTranslate(text, s.from, s.to); s.via = 'free'; } else throw err; }
+        catch (err) {
+          // the free translator is poor for Uzbek, so it is used only between English and Russian
+          if (s.from !== 'uz' && s.to !== 'uz' && ['limit', 'not_configured', 'not_deployed', 'ai_failed'].includes(err.code)) { s.out = await freeTranslate(text, s.from, s.to); s.via = 'free'; }
+          else throw new Error(aiError(err));
+        }
         let hist = []; try { hist = JSON.parse(store.get('motive-tr-' + ctx.me.id) || '[]'); } catch { /* ignore */ }
         hist = [{ text, out: s.out, from: s.from, to: s.to }, ...hist.filter((h) => h.text !== text)].slice(0, 10);
         store.set('motive-tr-' + ctx.me.id, JSON.stringify(hist));
