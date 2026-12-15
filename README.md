@@ -172,7 +172,7 @@ A Google Play version can be made from this same app once it is in use.
 
 ## 9. Update 8 — word library, swipe cards, skills progress
 - **Word builder** now has a built-in library:
-  - **English · Oxford 3000** (levels A1, A2, B1; B2 being added) — every word with Uzbek and Russian meaning, IPA, part of speech, an example sentence from the Oxford dictionary and a photo.
+  - **English · Oxford 3000** (levels A1, A2, B1, B2 — all 3,679 words) — every word with Uzbek and Russian meaning, IPA, part of speech, an example sentence from the Oxford dictionary and a photo.
   - **Русский** — the same core words for students who learn Russian (meanings in Uzbek / English).
   - **Phrases** — 194 everyday phrases in 14 sections (greetings, classroom, shopping, café, travel, phone, health…), in English and Russian.
   - Words are grouped by topic (Food, Family, Travel…). Photos come from Wikipedia/Wikimedia Commons and are saved on the phone after the first look.

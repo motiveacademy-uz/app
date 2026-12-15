@@ -57,7 +57,7 @@ async function load(name) {
   return files[name];
 }
 export const EN_LEVELS = ['A1', 'A2', 'B1', 'B2'];
-export const RU_LEVELS = ['A1', 'A2', 'B1'];
+export const RU_LEVELS = ['A1', 'A2', 'B1', 'B2'];
 
 // one shape for every card: k = progress key, w = what you learn, mean / other = meanings, say = speech language
 function enEntry(r) {
