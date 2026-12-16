@@ -139,7 +139,7 @@ export const resolveImages = async () => ({});
 // Bing answers a query it has no picture for with an 80×80 grey camera icon; that is treated like a failed load:
 // try once more with just the word, then fall back to the coloured word card.
 if (typeof window !== 'undefined') {
-  window.__wpicLoad = (im) => { if (im.naturalWidth === 80 && im.naturalHeight === 80) window.__wpicFail(im); else im.classList.add('ok'); };
+  window.__wpicLoad = (im) => { if (im.naturalWidth === 80 && im.naturalHeight === 80) window.__wpicFail(im); else { im.classList.add('ok'); if (im.parentNode?.classList.contains('fit')) im.parentNode.style.setProperty('--bg', `url("${im.currentSrc || im.src}")`); } };
   window.__wpicFail = (im) => { const alt = im.dataset.alt; if (alt) { im.removeAttribute('data-alt'); im.src = alt; } else im.remove(); };
 }
 // picture box: the photo, or a soft coloured card with the word while it loads / when there is none
@@ -148,10 +148,13 @@ export const picture = (e, cls = '') => {
   // days of the week: a tear-off calendar page
   if (e.img && e.img[0] === '@') { const d = e.img.slice(1); return `<span class="wpic calc ${cls}"><span class="cal"><em>${esc(d.slice(0, 3).toUpperCase())}</em><strong>${esc(d)}</strong></span></span>`; }
   if (e.img && e.img[0] === '#') return `<span class="wpic numc ${cls}" style="--c:${topicColor(e.tp)}"><i>${esc(e.img.slice(1))}</i><b>${esc(e.w)}</b></span>`;
-  const src = imgOf(e.img);
+  // a value starting with ~ is a photo that does not fit the frame: show all of it, with a soft blurred fill around it
+  const fit = !!e.img && e.img[0] === '~';
+  const img = fit ? e.img.slice(1) : e.img;
+  const src = fit ? imgOf(img).replace('&w=600&h=450&c=7', '&w=720&h=720') : imgOf(img);
   const base = e.q || e.w;
-  const alt = base && base.split(' ').length <= 3 && base !== e.img && !/^OI[PF]\./.test(e.img) ? imgOf(e.tp === 'animal' ? `${base} animal` : base) : '';
-  return `<span class="wpic ${cls}" style="--c:${topicColor(e.tp)}">${src ? `<img src="${esc(src)}"${alt ? ` data-alt="${esc(alt)}"` : ''} alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="__wpicLoad(this)" onerror="__wpicFail(this)">` : ''}<b>${esc(e.w)}</b></span>`;
+  const alt = base && base.split(' ').length <= 3 && base !== img && !/^OI[PF]\./.test(img) ? imgOf(e.tp === 'animal' ? `${base} animal` : base) : '';
+  return `<span class="wpic${fit ? ' fit' : ''} ${cls}" style="--c:${topicColor(e.tp)}">${src ? `<img src="${esc(src)}"${alt ? ` data-alt="${esc(alt)}"` : ''} alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="__wpicLoad(this)" onerror="__wpicFail(this)">` : ''}<b>${esc(e.w)}</b></span>`;
 };
 
 // ---------------------------------------------------------------- sound

@@ -633,6 +633,8 @@ h1, h2, h3, b, strong { letter-spacing: -.005em; }
 .wpic b { font-family: var(--head); font-weight: 900; text-align: center; padding: 6px; line-height: 1.1; overflow-wrap: anywhere; }
 .wpic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; opacity: 0; transition: opacity .25s; }
 .wpic img.ok { opacity: 1; }
+.wpic.fit img { object-fit: contain; z-index: 1; }
+.wpic.fit::before { content: ''; position: absolute; inset: -12%; background: var(--bg, none) center / cover no-repeat; filter: blur(14px) saturate(1.1); opacity: .85; }
 .wpic.calc { background: linear-gradient(135deg, #EEF2FF, #F8FAFC); }
 .wpic.calc .cal { display: flex; flex-direction: column; height: 76%; max-height: 300px; aspect-ratio: 1 / 1.05; background: #fff; border-radius: 12%; box-shadow: 0 6px 20px rgba(15,23,42,.14); overflow: hidden; container-type: inline-size; }
 .wpic.calc .cal em { font-style: normal; background: #DC2626; color: #fff; font-family: var(--head); font-weight: 900; text-align: center; letter-spacing: .12em; font-size: 15cqw; line-height: 1; padding: 7cqw 0 6cqw; }
