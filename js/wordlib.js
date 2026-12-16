@@ -132,14 +132,14 @@ const HOSTS = ['tse1', 'tse2', 'tse3', 'tse4'];
 const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return Math.abs(h); };
 // a value starting with OIP./OIF. is one fixed, hand-checked photo; anything else is a picture description
 export const imgOf = (q) => (!q ? '' : /^OI[PF]\./.test(q)
-  ? `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?id=${encodeURIComponent(q)}&w=720&h=720&rs=1&p=0&pid=1.7`
-  : `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?q=${encodeURIComponent(q)}&w=720&h=720&rs=1&p=0&pid=1.7`);
+  ? `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?id=${encodeURIComponent(q)}&w=600&h=450&c=7&rs=1&p=0&pid=1.7`
+  : `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?q=${encodeURIComponent(q)}&w=600&h=450&c=7&rs=1&p=0&pid=1.7`);
 // kept so older callers still work: the photos need no lookup any more
 export const resolveImages = async () => ({});
 // Bing answers a query it has no picture for with an 80×80 grey camera icon; that is treated like a failed load:
 // try once more with just the word, then fall back to the coloured word card.
 if (typeof window !== 'undefined') {
-  window.__wpicLoad = (im) => { if (im.naturalWidth === 80 && im.naturalHeight === 80) window.__wpicFail(im); else { im.classList.add('ok'); im.parentNode?.style.setProperty('--bg', `url("${im.currentSrc || im.src}")`); } };
+  window.__wpicLoad = (im) => { if (im.naturalWidth === 80 && im.naturalHeight === 80) window.__wpicFail(im); else im.classList.add('ok'); };
   window.__wpicFail = (im) => { const alt = im.dataset.alt; if (alt) { im.removeAttribute('data-alt'); im.src = alt; } else im.remove(); };
 }
 // picture box: the photo, or a soft coloured card with the word while it loads / when there is none
