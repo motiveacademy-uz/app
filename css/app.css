@@ -633,6 +633,13 @@ h1, h2, h3, b, strong { letter-spacing: -.005em; }
 .wpic b { font-family: var(--head); font-weight: 900; text-align: center; padding: 6px; line-height: 1.1; overflow-wrap: anywhere; }
 .wpic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; opacity: 0; transition: opacity .25s; }
 .wpic img.ok { opacity: 1; }
+.wpic.numc { grid-template-rows: 1fr auto; --nf: 56px; }
+.wpic.numc i { font-style: normal; font-family: var(--head); font-weight: 900; font-size: var(--nf); line-height: 1; align-self: end; letter-spacing: -.02em; color: color-mix(in srgb, var(--c) 85%, #0F172A); }
+.wpic.numc b { align-self: start; opacity: .8; }
+.wpic.numc.big { --nf: 140px; grid-template-rows: 1fr; } .wpic.numc.big b { display: none; } .wpic.numc.big i { align-self: center; }
+.wpic.numc.mid { --nf: 92px; } .wpic.numc.small { --nf: 52px; } .wpic.numc.small b { font-size: 13px; }
+.wpic.numc.cover { --nf: 64px; } .wpic.numc.cover b { font-size: 15px; }
+.wpic.numc.thumb { --nf: 22px; grid-template-rows: 1fr; } .wpic.numc.thumb b { display: none; } .wpic.numc.thumb i { align-self: center; }
 .wpic.cover { aspect-ratio: 16 / 10; width: 100%; } .wpic.cover b { font-size: 20px; }
 .wpic.thumb { width: 56px; height: 56px; border-radius: 14px; } .wpic.thumb b { font-size: 11px; }
 .wpic.big { width: 100%; flex: 1; min-height: 0; border-radius: 22px 22px 0 0; } .wpic.big b { font-size: 34px; }

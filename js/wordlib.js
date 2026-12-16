@@ -141,6 +141,8 @@ if (typeof window !== 'undefined') {
 }
 // picture box: the photo, or a soft coloured card with the word while it loads / when there is none
 export const picture = (e, cls = '') => {
+  // numbers: a big clear numeral instead of a photo (photo search gets the digit wrong too often)
+  if (e.img && e.img[0] === '#') return `<span class="wpic numc ${cls}" style="--c:${topicColor(e.tp)}"><i>${esc(e.img.slice(1))}</i><b>${esc(e.w)}</b></span>`;
   const src = imgOf(e.img);
   const base = e.q || e.w;
   const alt = base && base.split(' ').length <= 3 && base !== e.img ? imgOf(e.tp === 'animal' ? `${base} animal` : base) : '';
