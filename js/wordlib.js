@@ -130,7 +130,10 @@ export const laterIn = (words, prog) => words.filter((w) => prog[w.k] && !isLear
 try { localStorage.removeItem('motive-wimg-1'); } catch { /* private mode */ }
 const HOSTS = ['tse1', 'tse2', 'tse3', 'tse4'];
 const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return Math.abs(h); };
-export const imgOf = (q) => (q ? `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?q=${encodeURIComponent(q)}&w=600&h=450&c=7&rs=1&p=0&pid=1.7` : '');
+// a value starting with OIP./OIF. is one fixed, hand-checked photo; anything else is a picture description
+export const imgOf = (q) => (!q ? '' : /^OI[PF]\./.test(q)
+  ? `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?id=${encodeURIComponent(q)}&w=600&h=450&c=7&rs=1&p=0&pid=1.7`
+  : `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?q=${encodeURIComponent(q)}&w=600&h=450&c=7&rs=1&p=0&pid=1.7`);
 // kept so older callers still work: the photos need no lookup any more
 export const resolveImages = async () => ({});
 // Bing answers a query it has no picture for with an 80×80 grey camera icon; that is treated like a failed load:
@@ -142,10 +145,12 @@ if (typeof window !== 'undefined') {
 // picture box: the photo, or a soft coloured card with the word while it loads / when there is none
 export const picture = (e, cls = '') => {
   // numbers: a big clear numeral instead of a photo (photo search gets the digit wrong too often)
+  // days of the week: a tear-off calendar page
+  if (e.img && e.img[0] === '@') { const d = e.img.slice(1); return `<span class="wpic calc ${cls}"><span class="cal"><em>${esc(d.slice(0, 3).toUpperCase())}</em><strong>${esc(d)}</strong></span></span>`; }
   if (e.img && e.img[0] === '#') return `<span class="wpic numc ${cls}" style="--c:${topicColor(e.tp)}"><i>${esc(e.img.slice(1))}</i><b>${esc(e.w)}</b></span>`;
   const src = imgOf(e.img);
   const base = e.q || e.w;
-  const alt = base && base.split(' ').length <= 3 && base !== e.img ? imgOf(e.tp === 'animal' ? `${base} animal` : base) : '';
+  const alt = base && base.split(' ').length <= 3 && base !== e.img && !/^OI[PF]\./.test(e.img) ? imgOf(e.tp === 'animal' ? `${base} animal` : base) : '';
   return `<span class="wpic ${cls}" style="--c:${topicColor(e.tp)}">${src ? `<img src="${esc(src)}"${alt ? ` data-alt="${esc(alt)}"` : ''} alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="__wpicLoad(this)" onerror="__wpicFail(this)">` : ''}<b>${esc(e.w)}</b></span>`;
 };
 
