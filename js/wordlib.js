@@ -67,7 +67,7 @@ function enEntry(r) {
 }
 function ruEntry(r) {
   const [w, lv, uz, en, img, tp] = r;
-  return { k: 'ru:' + w, w, pos: '', ipa: '', ex: '', mean: lang() === 'en' ? en : uz, other: lang() === 'en' ? uz : en, img, tp, say: 'ru', lv };
+  return { k: 'ru:' + w, w, pos: '', ipa: '', ex: '', mean: lang() === 'en' ? en : uz, other: lang() === 'en' ? uz : en, img, q: en, tp, say: 'ru', lv };
 }
 function phEntry(r, target) {
   const [sec, en, ru, uz, img] = r;
@@ -133,10 +133,18 @@ const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 
 export const imgOf = (q) => (q ? `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?q=${encodeURIComponent(q)}&w=600&h=450&c=7&rs=1&p=0&pid=1.7` : '');
 // kept so older callers still work: the photos need no lookup any more
 export const resolveImages = async () => ({});
+// Bing answers a query it has no picture for with an 80×80 grey camera icon; that is treated like a failed load:
+// try once more with just the word, then fall back to the coloured word card.
+if (typeof window !== 'undefined') {
+  window.__wpicLoad = (im) => { if (im.naturalWidth === 80 && im.naturalHeight === 80) window.__wpicFail(im); else im.classList.add('ok'); };
+  window.__wpicFail = (im) => { const alt = im.dataset.alt; if (alt) { im.removeAttribute('data-alt'); im.src = alt; } else im.remove(); };
+}
 // picture box: the photo, or a soft coloured card with the word while it loads / when there is none
 export const picture = (e, cls = '') => {
   const src = imgOf(e.img);
-  return `<span class="wpic ${cls}" style="--c:${topicColor(e.tp)}">${src ? `<img src="${esc(src)}" alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<b>${esc(e.w)}</b></span>`;
+  const base = e.q || e.w;
+  const alt = base && base.split(' ').length <= 3 && base !== e.img ? imgOf(e.tp === 'animal' ? `${base} animal` : base) : '';
+  return `<span class="wpic ${cls}" style="--c:${topicColor(e.tp)}">${src ? `<img src="${esc(src)}"${alt ? ` data-alt="${esc(alt)}"` : ''} alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="__wpicLoad(this)" onerror="__wpicFail(this)">` : ''}<b>${esc(e.w)}</b></span>`;
 };
 
 // ---------------------------------------------------------------- sound
