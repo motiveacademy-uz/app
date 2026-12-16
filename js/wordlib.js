@@ -125,50 +125,18 @@ export const learnedIn = (words, prog) => words.filter((w) => isLearned(prog[w.k
 export const laterIn = (words, prog) => words.filter((w) => prog[w.k] && !isLearned(prog[w.k]) && (prog[w.k].b || 0) === 0).length;
 
 // ---------------------------------------------------------------- photos
-// Each word has the title of a Wikipedia article; the article's main photo is used (asked in groups of 50,
-// remembered on the phone). If an article has no photo, Wikimedia Commons is searched instead.
-const IMG_KEY = 'motive-wimg-1';
-let imgMap = null;
-const imgStore = () => { if (!imgMap) { try { imgMap = JSON.parse(localStorage.getItem(IMG_KEY) || '{}'); } catch { imgMap = {}; } } return imgMap; };
-let saveTm;
-const imgSave = () => { clearTimeout(saveTm); saveTm = setTimeout(() => { try { localStorage.setItem(IMG_KEY, JSON.stringify(imgMap)); } catch { /* full */ } }, 400); };
-export const imgOf = (title) => (title ? imgStore()[title] || '' : '');
-const WIKI = 'https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=pageimages&piprop=thumbnail&pithumbsize=500&pilimit=50&redirects=1&titles=';
-async function commonsSearch(q) {
-  const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrnamespace=6&gsrlimit=3&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap')}&prop=imageinfo&iiprop=url&iiurlwidth=500`;
-  const j = await (await fetch(u)).json();
-  const pages = (j.query?.pages || []).sort((a, b) => (a.index || 0) - (b.index || 0));
-  return pages.map((p) => p.imageinfo?.[0]?.thumburl).find(Boolean) || '';
-}
-export async function resolveImages(titles, timeout = 4000) {
-  const m = imgStore();
-  const need = [...new Set(titles.filter((x) => x && m[x] === undefined))];
-  if (!need.length) return m;
-  const job = (async () => {
-    for (let i = 0; i < need.length; i += 50) {
-      const part = need.slice(i, i + 50);
-      try {
-        const j = await (await fetch(WIKI + encodeURIComponent(part.join('|')))).json();
-        const back = {}; // final title -> asked title(s)
-        const hop = (x) => { let y = x; (j.query?.normalized || []).forEach((n) => { if (n.from === y) y = n.to; }); (j.query?.redirects || []).forEach((n) => { if (n.from === y) y = n.to; }); return y; };
-        part.forEach((x) => { const f = hop(x); (back[f] ||= []).push(x); });
-        (j.query?.pages || []).forEach((p) => (back[p.title] || []).forEach((x) => { m[x] = p.thumbnail?.source || ''; }));
-        part.forEach((x) => { if (m[x] === undefined) m[x] = ''; });
-      } catch { return; }
-    }
-    const missing = need.filter((x) => !m[x]).slice(0, 40);
-    for (let i = 0; i < missing.length; i += 4) {
-      await Promise.all(missing.slice(i, i + 4).map(async (x) => { try { m[x] = await commonsSearch(x); } catch { /* offline */ } }));
-    }
-    imgSave();
-  })();
-  await Promise.race([job, new Promise((r) => setTimeout(r, timeout))]);
-  return m;
-}
+// Each word carries a short hand-written picture description ("man thinking hand on chin", "kind girl helping
+// old woman"). The photo is the top Bing image result for it, served as a ready-cropped 4:3 thumbnail.
+try { localStorage.removeItem('motive-wimg-1'); } catch { /* private mode */ }
+const HOSTS = ['tse1', 'tse2', 'tse3', 'tse4'];
+const hash = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return Math.abs(h); };
+export const imgOf = (q) => (q ? `https://${HOSTS[hash(q) % 4]}.mm.bing.net/th?q=${encodeURIComponent(q)}&w=600&h=450&c=7&rs=1&p=0&pid=1.7` : '');
+// kept so older callers still work: the photos need no lookup any more
+export const resolveImages = async () => ({});
 // picture box: the photo, or a soft coloured card with the word while it loads / when there is none
 export const picture = (e, cls = '') => {
   const src = imgOf(e.img);
-  return `<span class="wpic ${cls}" style="--c:${topicColor(e.tp)}">${src ? `<img src="${esc(src)}" alt="" draggable="false" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<b>${esc(e.w)}</b></span>`;
+  return `<span class="wpic ${cls}" style="--c:${topicColor(e.tp)}">${src ? `<img src="${esc(src)}" alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}<b>${esc(e.w)}</b></span>`;
 };
 
 // ---------------------------------------------------------------- sound
