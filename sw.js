@@ -1,5 +1,5 @@
 // Offline support: keeps the app shell cached; data always comes fresh from the internet.
-const CACHE = 'motive-v17';
+const CACHE = 'motive-v18';
 const SHELL = ['./', 'index.html', 'install.html', 'css/app.css', 'js/app.js', 'js/api.js', 'js/ui.js', 'js/i18n.js', 'js/config.js', 'js/store.js',
   'js/screens-student.js', 'js/screens-staff.js', 'js/screens-learn.js', 'js/learn.js', 'js/learn-seed.js', 'js/shop-images.js', 'js/wordlib.js', 'js/screens-progress.js', 'js/api-demo.js', 'js/api-supabase.js', 'assets/logo.png', 'assets/coin.png', 'assets/icons/icon-192.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
